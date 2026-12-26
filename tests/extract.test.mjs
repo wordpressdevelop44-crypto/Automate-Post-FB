@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { makeSandbox, startGraph, startDashboard } from "./helpers.mjs";
-import { parseReelRefs, mergeIds } from "../dashboard/extract.mjs";
+import { parseReelRefs, mergeIds, createExtractor } from "../dashboard/extract.mjs";
 
 let sb, g, d;
 before(async () => { sb = makeSandbox(); g = await startGraph(); d = await startDashboard(sb.root, g.base); });
@@ -156,4 +156,60 @@ test("kumpulkan daftar tidak menyentuh reels.json dan state.json", async () => {
   const a4 = sb.read("reel-index.json").a4;
   assert.equal(a4.reels.at(-1), "2000000000009");
   assert.equal(a4.complete, true, "pindai parsial tidak menurunkan status lengkap sebelumnya");
+});
+
+/** Ekstraktor langsung di folder sementara, tanpa agy. */
+function localExtractor(t, count) {
+  process.env.DASH_NO_LAUNCH = "1";
+  const box = makeSandbox();
+  t.after(box.clean);
+  const DATA = path.join(box.root, "data");
+  const ex = createExtractor({ ROOT: box.root, DATA, readJson: box.read, writeJson: box.write });
+  const ids = Array.from({ length: count }, (_, i) => String(3000000000001 + i));
+  ex.importLinks("a1", ids.join("\n"));
+  const result = (job, list = job.targets, lines = ["x"]) => fs.writeFileSync(path.join(DATA, "inbox", `${job.id}.result.json`),
+    JSON.stringify(list.map((id) => ({ source_url: `https://www.facebook.com/reel/${id}`, title: "T", lines }))));
+  const jobFile = (id) => box.read(`inbox/${id}.job.json`);
+  return { ex, ids, result, jobFile };
+}
+const tick = () => new Promise((r) => setTimeout(r, 5)); // id tugas dibuat dari jam
+
+test("ekstrak semua: tugas berikutnya hanya dibuat bila hasil tugas ini lengkap", async (t) => {
+  const { ex, ids, result, jobFile } = localExtractor(t, 25);
+  const first = ex.startAll("a1").job;
+  assert.deepEqual(first.targets, ids.slice(0, 10));
+  result(first);
+  await tick();
+  const second = ex.continueChain(first.id).job;
+  assert.deepEqual(second.targets, ids.slice(10, 20));
+  assert.equal(second.chain, true);
+  assert.equal(ex.continueChain(first.id), null, "tidak bersambung dua kali");
+
+  result(second, second.targets.slice(0, 3)); // agy terhenti di tengah
+  assert.equal(ex.continueChain(second.id), null);
+  assert.match(jobFile(second.id).chain_note, /tidak lengkap/);
+});
+
+test("ekstrak semua: berhenti bila tanpa teks atau daftar habis", async (t) => {
+  const { ex, result, jobFile } = localExtractor(t, 4);
+  const job = ex.startAll("a1").job;
+  result(job, job.targets, []);
+  assert.equal(ex.continueChain(job.id), null);
+  assert.match(jobFile(job.id).chain_note, /tidak ada teks/);
+
+  const other = localExtractor(t, 4);
+  const last = other.ex.startAll("a1").job;
+  other.result(last);
+  assert.equal(other.ex.continueChain(last.id), null);
+  assert.match(other.jobFile(last.id).chain_note, /sudah diekstrak/);
+});
+
+test("lewati selamanya: reel tidak diambil lagi; buang biasa: diambil lagi", async (t) => {
+  const { ex, ids, result } = localExtractor(t, 3);
+  const job = ex.startJob("a1", 2).job;
+  result(job);
+  ex.rejectItem(job.id, 0, true);
+  ex.rejectItem(job.id, 1);
+  await tick();
+  assert.deepEqual(ex.startJob("a1", 10).job.targets, [ids[1], ids[2]]);
 });

@@ -17,6 +17,10 @@ export function pipelineRoutes(ctx, { prepare }) {
       const { accountId, count } = await readBody(req);
       return send(res, 200, extractor.startJob(String(accountId), count));
     }
+    if (p === "/api/extract/all" && post) {
+      const { accountId } = await readBody(req);
+      return send(res, 200, extractor.startAll(String(accountId)));
+    }
     // Daftar reel: kumpulkan (login), tempel/impor manual, ekspor ke mesin lain.
     if (p === "/api/index" && get) return send(res, 200, extractor.indexSummary());
     if (p === "/api/index/start" && post) {
@@ -50,7 +54,7 @@ export function pipelineRoutes(ctx, { prepare }) {
     }
     if (p === "/api/inbox/reject" && post) {
       const b = await readBody(req);
-      extractor.rejectItem(String(b.job), Number(b.index));
+      extractor.rejectItem(String(b.job), Number(b.index), b.skip === true);
       return send(res, 200, { ok: true });
     }
     if (p === "/api/render" && post) {
