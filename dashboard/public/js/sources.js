@@ -13,12 +13,43 @@ function renderSources() {
       <div class="bar" role="img" aria-label="Bagian video yang sudah terpakai">${s.used.map((u) => `<i style="left:${(u.start / s.duration) * 100}%;width:${Math.max(((u.end - u.start) / s.duration) * 100, 0.3)}%"></i>`).join("")}</div>
       <div class="mute small">Biru = bagian yang sudah dipakai</div></div>`;
   }
+  if (S.sources.length) h = h.replace('<div class="card"><label class="drop"', '<div class="card hide" id="needbox"></div><div class="card"><label class="drop"');
   el.innerHTML = h;
+  renderNeed();
   const drop = $("#drop"), file = $("#file");
   drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
   drop.ondragleave = () => drop.classList.remove("over");
   drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); if (e.dataTransfer.files[0]) doUpload(e.dataTransfer.files[0]); };
   file.onchange = () => file.files[0] && doUpload(file.files[0]);
+}
+// Kekurangan teks untuk potongan video yang tersedia.
+function needText(list) {
+  return list.filter((n) => n.need > 0).map((n) => `${accName(n.account_id)} kurang ${n.need}${n.take < n.need ? ` (daftar reel hanya cukup ${n.take})` : ""}`).join(", ");
+}
+async function renderNeed() {
+  if (!$("#needbox")) return;
+  let list;
+  try { list = await api("GET", "/api/extract/need"); } catch { return; }
+  const box = $("#needbox");
+  if (!box) return;
+  const total = list.reduce((n, x) => n + x.take, 0);
+  box.innerHTML = `<div class="row"><div class="grow"><b>Teks untuk video mentah</b>
+    <div class="mute small">${esc(needText(list) || "Stok teks sudah cukup untuk semua potongan.")}</div></div>
+    ${total ? `<button class="btn primary" id="needGo">Ekstrak ${total} teks</button>` : ""}</div>`;
+  box.classList.remove("hide");
+  $("#needGo")?.addEventListener("click", () => startExtraction(""));
+}
+// Mengekstrak sejumlah kekurangan teks. Dipanggil otomatis setelah unggah, atau lewat tombol di kartu.
+async function startExtraction(intro) {
+  try {
+    const list = await api("GET", "/api/extract/need");
+    const total = list.reduce((n, x) => n + x.take, 0);
+    if (!total) { if (needText(list)) toast(`${intro}${needText(list)}. Isi daftar reel dulu di tab Ekstrak Teks.`, true); return; }
+    const r = await api("POST", "/api/extract/needed", { confirm: true });
+    toast(r.launched ? `${intro}Ekstraksi ${total} teks berjalan otomatis.` : "Tugas dibuat, tetapi agy gagal dijalankan.", !r.launched);
+    inboxKey = "";
+    location.hash = "#extract";
+  } catch (e) { toast(`${intro}${e.message}`, true); }
 }
 function getDuration(file) {
   return new Promise((resolve, reject) => {
@@ -32,6 +63,7 @@ async function doUpload(file) {
   $("#uerr").textContent = "";
   try {
     const dur = await getDuration(file);
+    let uploaded = null;
     await new Promise((resolve, reject) => {
       const x = new XMLHttpRequest();
       x.open("PUT", `/api/upload?name=${encodeURIComponent(file.name)}&duration=${Math.floor(dur)}`);
@@ -40,12 +72,15 @@ async function doUpload(file) {
         const j = JSON.parse(x.responseText);
         if (x.status !== 200) return reject(new Error(j.error || "Gagal"));
         $("#uprog").textContent = j.duplicate ? "Video ini sudah pernah diunggah (dikenali dari isinya), tidak dibuat ganda." : "Selesai.";
+        if (!j.duplicate) uploaded = j.source.id;
         resolve();
       };
       x.onerror = () => reject(new Error("Unggah gagal."));
       x.send(file);
     });
     await load();
+    const added = uploaded && srcOf(uploaded);
+    if (added) await startExtraction(`Video ini menghasilkan ${added.capacity.segments} potongan. `);
   } catch (e) { $("#uerr").textContent = e.message; }
 }
 

@@ -21,6 +21,12 @@ export function pipelineRoutes(ctx, { prepare }) {
       const { accountId } = await readBody(req);
       return send(res, 200, extractor.startAll(String(accountId)));
     }
+    if (p === "/api/extract/need" && get) return send(res, 200, extractor.textNeed());
+    if (p === "/api/extract/needed" && post) {
+      const b = await readBody(req);
+      if (b.confirm !== true) return confirmRequired(res);
+      return send(res, 200, extractor.startNeeded());
+    }
     // Daftar reel: kumpulkan (login), tempel/impor manual, ekspor ke mesin lain.
     if (p === "/api/index" && get) return send(res, 200, extractor.indexSummary());
     if (p === "/api/index/start" && post) {

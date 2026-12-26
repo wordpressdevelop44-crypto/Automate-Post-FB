@@ -12,6 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
+import { capacity } from "./allocator.mjs";
 
 // Model bawaan agy untuk tugas ekstraksi. Daftar model: `agy models`.
 const AGY_MODEL = "gemini-4-neon-medium";
@@ -253,7 +254,7 @@ Jangan memakai kata verified di hasilnya. Pengecekan akhir dilakukan pemilik lew
 `;
   }
 
-  function startJob(accountId, count, chain = false) {
+  function startJob(accountId, count, chain = null) {
     const account = findAccount(accountId);
     if (!account) throw new Error("Akun tidak ditemukan.");
     count = Math.floor(Number(count));
@@ -265,7 +266,7 @@ Jangan memakai kata verified di hasilnya. Pengecekan akhir dilakukan pemilik lew
     if (targets.length === 0) throw new Error("Semua reel di daftar sudah diekstrak atau sedang dikerjakan. Kumpulkan ulang daftar untuk reel yang lebih baru.");
 
     const id = "x" + Date.now().toString(36);
-    const job = { id, kind: "extract", account_id: accountId, count: targets.length, targets, created: new Date().toISOString(), handled: [], ...(chain ? { chain: true } : {}) };
+    const job = { id, kind: "extract", account_id: accountId, count: targets.length, targets, created: new Date().toISOString(), handled: [], ...(chain ? { chain: true, ...chain } : {}) };
     fs.writeFileSync(f(id, "prompt.txt"), buildPrompt(job, account, targets));
     fs.writeFileSync(f(id, "job.json"), JSON.stringify(job, null, 2) + "\n");
     writeSettings(id, BROWSER_ANON);
@@ -273,16 +274,53 @@ Jangan memakai kata verified di hasilnya. Pengecekan akhir dilakukan pemilik lew
     return { job, launched };
   }
 
-  // ---------- ekstrak semua: tugas 10 reel yang bersambung ----------
-  function startAll(accountId) {
-    const running = listJobs().some((j) => j.chain && j.account_id === accountId && alive(j.pid));
-    if (running) throw new Error("Ekstrak semua untuk akun ini sedang berjalan.");
-    return startJob(accountId, 10, true);
-  }
-
+  // ---------- ekstraksi bersambung: tugas 10 reel, satu per satu ----------
+  // Data rangkaian di tugas: quota = sisa reel akun ini sesudah tugas ini (tidak ada = semua),
+  // queue = akun berikutnya [{ account_id, count }].
   function listJobs() {
     return fs.readdirSync(INBOX).filter((n) => /^x[a-z0-9]+\.job\.json$/.test(n))
       .map((n) => { try { return readFile(path.join(INBOX, n)); } catch { return null; } }).filter(Boolean);
+  }
+
+  function assertNoChain() {
+    if (listJobs().some((j) => j.chain && alive(j.pid))) throw new Error("Ekstraksi otomatis sedang berjalan. Tunggu selesai atau batalkan dulu.");
+  }
+
+  function startAll(accountId) {
+    assertNoChain();
+    return startJob(accountId, 10, {});
+  }
+
+  const startQuota = (accountId, count, queue) => startJob(accountId, Math.min(10, count), { quota: count - Math.min(10, count), queue });
+
+  /**
+   * Kekurangan teks per akun aktif untuk semua video mentah:
+   * slot batch yang menunggu teks + batch yang masih bisa dibuat - teks belum dipakai - yang sedang diekstrak.
+   */
+  function textNeed() {
+    const accounts = readJson("accounts.json").filter((a) => a.active !== false);
+    const items = readJson("batches.json").flatMap((b) => b.items);
+    const used = new Set(items.map((i) => i.reel_id).filter(Boolean));
+    const reels = readJson("reels.json");
+    // Satu batch mengambil satu potongan per akun dari satu video mentah yang sama.
+    const future = accounts.length ? readJson("sources.json").reduce((n, s) => n + capacity(s, accounts.length).batches, 0) : 0;
+    const summary = indexSummary();
+    return accounts.map((a) => {
+      const slots = future + items.filter((i) => i.account_id === a.id && i.status === "waiting_text").length;
+      const unused = reels.filter((r) => r.account === a.id && r.verified && !used.has(r.id)).length;
+      const pending = pendingTargets(a.id).size;
+      const need = Math.max(0, slots - unused - pending);
+      const listed = summary.find((x) => x.account_id === a.id)?.remaining || 0;
+      return { account_id: a.id, slots, unused, pending, need, take: Math.min(need, listed) };
+    });
+  }
+
+  function startNeeded() {
+    assertNoChain();
+    const queue = textNeed().filter((n) => n.take > 0).map((n) => ({ account_id: n.account_id, count: n.take }));
+    if (!queue.length) throw new Error("Tidak ada yang bisa diekstrak: stok teks sudah cukup, atau daftar reel masih kosong.");
+    const [first, ...rest] = queue;
+    return startQuota(first.account_id, first.count, rest);
   }
 
   /**
@@ -299,13 +337,26 @@ Jangan memakai kata verified di hasilnya. Pengecekan akhir dilakukan pemilik lew
     try { arr = readFile(f(jobId, "result.json")); } catch { /* tanpa hasil */ }
     if (!Array.isArray(arr)) arr = [];
     const got = new Set(arr.map((r) => reelIdFromUrl(r?.source_url)));
-    if (!job.targets.every((t) => got.has(t))) job.chain_note = "Ekstrak semua berhenti: hasil tugas ini tidak lengkap. Cek catatan agy, lalu mulai lagi.";
-    else if (!arr.some((r) => Array.isArray(r?.lines) && r.lines.length)) job.chain_note = "Ekstrak semua berhenti: tidak ada teks yang terbaca di tugas ini. Cek catatan agy.";
+    if (!job.targets.every((t) => got.has(t))) job.chain_note = "Ekstraksi otomatis berhenti: hasil tugas ini tidak lengkap. Cek catatan agy, lalu mulai lagi.";
+    else if (!arr.some((r) => Array.isArray(r?.lines) && r.lines.length)) job.chain_note = "Ekstraksi otomatis berhenti: tidak ada teks yang terbaca di tugas ini. Cek catatan agy.";
     else {
-      try {
-        next = startJob(job.account_id, 10, true);
-        if (!next.launched) job.chain_note = "Ekstrak semua berhenti: agy gagal dijalankan.";
-      } catch (e) { job.chain_note = e.message; }
+      const queue = [...(job.queue || [])];
+      const tries = [];
+      if (job.quota === undefined) tries.push(() => startJob(job.account_id, 10, {}));
+      else if (job.quota > 0) tries.push(() => startQuota(job.account_id, job.quota, queue));
+      queue.forEach((q, i) => tries.push(() => startQuota(q.account_id, q.count, queue.slice(i + 1))));
+      // Video mentah yang diunggah saat rangkaian berjalan menambah kebutuhan: hitung ulang di akhir.
+      if (job.quota !== undefined) tries.push(() => startNeeded());
+      job.chain_note = "";
+      // Akun yang daftarnya habis dilewati, lanjut ke akun berikutnya.
+      for (const run of tries) {
+        try {
+          next = run();
+          job.chain_note = next.launched ? "" : "Ekstraksi otomatis berhenti: agy gagal dijalankan.";
+          break;
+        } catch (e) { job.chain_note = e.message; }
+      }
+      if (!next && job.quota !== undefined && !textNeed().some((n) => n.take > 0)) job.chain_note = "Selesai: tidak ada lagi teks yang perlu diekstrak.";
     }
     fs.writeFileSync(jf, JSON.stringify(job, null, 2) + "\n");
     return next;
@@ -511,5 +562,5 @@ reached_end = true HANYA jika Anda benar-benar sudah sampai ujung daftar (tidak 
     markHandled(jobId, index);
   }
 
-  return { startJob, startAll, continueChain, startIndexJob, acceptIndex, rejectIndex, importLinks, exportIndex, indexSummary, listInbox, acceptItem, rejectItem, cancelJob };
+  return { startJob, startAll, textNeed, startNeeded, continueChain, startIndexJob, acceptIndex, rejectIndex, importLinks, exportIndex, indexSummary, listInbox, acceptItem, rejectItem, cancelJob };
 }

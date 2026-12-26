@@ -170,7 +170,7 @@ function localExtractor(t, count) {
   const result = (job, list = job.targets, lines = ["x"]) => fs.writeFileSync(path.join(DATA, "inbox", `${job.id}.result.json`),
     JSON.stringify(list.map((id) => ({ source_url: `https://www.facebook.com/reel/${id}`, title: "T", lines }))));
   const jobFile = (id) => box.read(`inbox/${id}.job.json`);
-  return { ex, ids, result, jobFile };
+  return { ex, box, ids, result, jobFile };
 }
 const tick = () => new Promise((r) => setTimeout(r, 5)); // id tugas dibuat dari jam
 
@@ -212,4 +212,48 @@ test("lewati selamanya: reel tidak diambil lagi; buang biasa: diambil lagi", asy
   ex.rejectItem(job.id, 1);
   await tick();
   assert.deepEqual(ex.startJob("a1", 10).job.targets, [ids[1], ids[2]]);
+});
+
+test("sesuai video mentah: hanya kekurangan per akun yang diekstrak, akun demi akun", async (t) => {
+  const { ex, result, jobFile } = localExtractor(t, 30);
+  ex.importLinks("a4", Array.from({ length: 30 }, (_, i) => String(4000000000001 + i)).join("\n"));
+  // sandbox: a1 punya teks belum dipakai r2 dan r5; a4 punya r3 dan satu slot menunggu teks
+  const need = Object.fromEntries(ex.textNeed().map((n) => [n.account_id, n]));
+  assert.deepEqual(Object.keys(need), ["a1", "a4"], "akun nonaktif tidak dihitung");
+  assert.equal(need.a1.need, need.a1.slots - need.a1.unused);
+  assert.equal(need.a4.slots, need.a1.slots + 1);
+
+  let job = ex.startNeeded().job;
+  const taken = { a1: 0, a4: 0 };
+  for (let i = 0; job && i < 10; i++) {
+    taken[job.account_id] += job.count;
+    result(job);
+    await tick();
+    const id = job.id;
+    job = ex.continueChain(id)?.job;
+    if (!job) assert.match(jobFile(id).chain_note, /Selesai/);
+  }
+  assert.deepEqual(taken, { a1: need.a1.take, a4: need.a4.take });
+  assert.ok(ex.textNeed().every((n) => n.need === 0), "hasil yang menunggu dicek ikut dihitung");
+  assert.throws(() => ex.startNeeded(), /Tidak ada yang bisa diekstrak/);
+});
+
+test("ekstrak sesuai kebutuhan wajib confirm dan Origin lokal", async () => {
+  assert.equal((await d.api("POST", "/api/extract/needed", {})).status, 400);
+  assert.equal((await d.api("POST", "/api/extract/needed", { confirm: true }, { origin: "https://jahat.example" })).status, 403);
+});
+
+test("video baru yang diunggah saat ekstraksi berjalan ikut terambil di akhir rangkaian", async (t) => {
+  const { ex, box, result } = localExtractor(t, 60);
+  let job = ex.startNeeded().job;
+  const before = job.count + job.quota;
+  box.write("sources.json", [...box.read("sources.json"), { id: "s2", duration: 60, used: [] }]);
+  let taken = 0;
+  for (let i = 0; job && i < 10; i++) {
+    taken += job.count;
+    result(job);
+    await tick();
+    job = ex.continueChain(job.id)?.job;
+  }
+  assert.equal(taken, before + 2, "60 detik = 4 potongan = 2 per akun");
 });

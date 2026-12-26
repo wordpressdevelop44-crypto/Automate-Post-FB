@@ -29,6 +29,7 @@ Membuat Reels faceless bergaya "Did You Know" dengan Remotion, lalu menjadwalkan
   - Setup sekali per mesin: `agy mcp add chrome-anon -- npx.cmd -y chrome-devtools-mcp@latest --isolated --headless`.
 - Jangan memakai `chrome-devtools` (menyambung ke Chrome utama pemilik). Profil `chrome-fb` tidak boleh dibuka dua Chrome sekaligus; jika login kedaluwarsa, pemilik membuka Chrome dengan `--user-data-dir` itu dan login ulang sendiri. Di server RDP, tahap B cukup tanpa profil login.
   - "Ekstrak semua" menyambung tugas tahap B (10 reel per tugas) secara otomatis, dan berhenti bila satu tugas hasilnya tidak lengkap. Agent tidak boleh memanggil `/api/extract/all` atas inisiatif sendiri.
+  - Setelah unggah video mentah (atau lewat kartu di tab Video Mentah), dashboard menghitung kekurangan teks per akun aktif dan langsung mengekstrak sejumlah itu dari reel tertua tanpa konfirmasi (keputusan pemilik; unggahan dianggap perintahnya). Endpointnya `/api/extract/needed`. Agent tidak boleh memanggilnya atas inisiatif sendiri.
   - "Lewati selamanya" menyimpan ID ke `data/reel-skip.json`; reel itu tidak diambil lagi. Jangan menulis file itu langsung.
 - Akun tanpa link referensi (`reference_status: unavailable`) dilewati.
 
