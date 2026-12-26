@@ -9,7 +9,7 @@ Membuat Reels faceless bergaya "Did You Know" dengan Remotion, lalu menjadwalkan
 ## Alur
 1. **Ekstrak teks** dari reel referensi, urut dari video paling awal, ke `data/reels.json`.
 2. **Verifikasi** teks (ejaan dan angka harus persis sama dengan sumber) lalu set `verified: true`.
-3. **Render** MP4 vertikal 1080x1920, 30 fps, durasi 12–17 detik dengan template Remotion.
+3. **Render** MP4 vertikal 1080x1920, 30 fps, durasi 15–17 detik dengan template Remotion.
 4. **Jadwalkan** ke antrean sesuai jam posting.
 5. **Publish** ke Facebook Page lewat Graph API.
 
@@ -68,9 +68,10 @@ Membuat Reels faceless bergaya "Did You Know" dengan Remotion, lalu menjadwalkan
 - Log kejadian audit: `data/events.jsonl` (tanpa token). Status antrean render: `data/runtime.json`. Keduanya tidak boleh ditulis manual.
 
 ## Aturan video
-- Format 1080x1920, 30 fps, durasi 12–17 detik.
+- Format 1080x1920, 30 fps, durasi 15–17 detik.
+- **Pemotongan:** video mentah dipotong berurutan dari awal, tanpa jarak. Jumlah potongan = durasi dibagi 15 (dibulatkan ke bawah); sisa detik ditambahkan ke potongan terakhir lebih dulu, maksimal 17 detik per potongan. Sisa yang tidak tertampung dibuang; bagian di bawah 15 detik tidak dipakai.
 - Latar: video mentah dari pemilik proyek, diunggah lewat dashboard ke `assets/raw/`. Jangan diedit manual.
-- **Batch:** satu video mentah menjadi 4 video (satu per akun, 4 akun Facebook berbeda) dengan timestamp berbeda. Alokasi potongan dilakukan dashboard (`dashboard/allocator.mjs`), mencatat rentang terpakai di `data/sources.json` dan batch di `data/batches.json`. Jangan membuat potongan manual yang menimpa rentang terpakai atau melanggar jarak aman (`gap`).
+- **Batch:** satu batch berisi satu potongan per akun aktif; satu video mentah bisa menjadi beberapa batch. Alokasi potongan dilakukan dashboard (`dashboard/allocator.mjs`), mencatat rentang terpakai di `data/sources.json` dan batch di `data/batches.json`. Jangan membuat potongan manual yang menimpa rentang terpakai.
 - Tiap akun punya referensi dan antrean teks sendiri (`account` di `data/reels.json`, daftar akun di `data/accounts.json`). Satu teks hanya dipakai satu kali.
 - Musik: hanya bebas royalti di `assets/music/`. Jangan unduh lagu berhak cipta. Katalog (sumber + lisensi tiap lagu) ada di `data/music.json`; lagu baru wajib dicatat di sana. Render memilih lagu acak dari katalog, tidak sama dengan lagu terakhir akun itu, dengan titik mulai acak; pilihan disimpan di `item.music` pada `batches.json` sehingga render ulang tidak berganti lagu.
 - Gaya overlay: judul "DID YOU KNOW" (putih, outline hitam, bayangan merah, dalam kotak putih) dan isi teks hitam bold dengan latar putih per baris. Detail ada di `remotion/FactReel.tsx`.

@@ -21,20 +21,6 @@ export function libraryRoutes(ctx, { batchSvc, prepare, files }) {
       batchSvc.deleteBatch(m[1]);
       return send(res, 200, { ok: true });
     }
-    if ((m = p.match(/^\/api\/sources\/([\w]+)$/)) && post) {
-      const body = await readBody(req);
-      const sources = readJson("sources.json");
-      const s = sources.find((x) => x.id === m[1]);
-      if (!s) return send(res, 404, { error: "Tidak ditemukan." });
-      const gap = Math.floor(Number(body.gap));
-      const segLen = Math.floor(Number(body.segLen ?? s.segLen));
-      if (!(gap >= 0 && gap <= 600)) return send(res, 400, { error: "Jarak 0–600 detik." });
-      if (!(segLen >= 12 && segLen <= 17)) return send(res, 400, { error: "Panjang potongan 12–17 detik." });
-      s.gap = gap;
-      s.segLen = segLen;
-      writeJson("sources.json", sources);
-      return send(res, 200, { ...s, capacity: capacity(s) });
-    }
     if (p === "/api/accounts/active" && post) {
       const b = await readBody(req);
       return send(res, 200, fb.setActive(String(b.accountId), b.active === true));

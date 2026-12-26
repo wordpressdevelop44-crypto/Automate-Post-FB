@@ -15,7 +15,7 @@ function renderQueue() {
   let h = `<div class="pagehead"><h2>Antrean batch</h2><p>Satu batch = satu video mentah menjadi 4 video, satu per akun, dengan potongan berbeda.</p></div>
     <div class="card"><div class="row"><div class="grow"><b>Buat batch baru</b>
       <div class="mute small">Teks terverifikasi yang belum dipakai akan otomatis dipasangkan.</div></div>`;
-  if (hasSrc) h += `<select id="newSrc" aria-label="Video mentah">${S.sources.map((s) => `<option value="${s.id}" ${s.capacity.batches ? "" : "disabled"}>${esc(s.name)} (maks. ${s.capacity.batches} batch)</option>`).join("")}</select>
+  if (hasSrc) h += `<select id="newSrc" aria-label="Video mentah">${S.sources.map((s) => `<option value="${s.id}" ${s.capacity.batches ? "" : "disabled"}>${esc(s.name)} (${s.capacity.batches} batch)</option>`).join("")}</select>
       <button class="btn primary" id="newBatch">Buat batch</button>`;
   h += `</div>${hasSrc ? "" : `<div class="empty"><div class="big">🎬</div><h3>Belum ada video mentah</h3><p>Batch dibuat dari video latar. Unggah satu dulu.</p><button class="btn primary" data-goto="sources">Unggah video mentah</button></div>`}</div>`;
 

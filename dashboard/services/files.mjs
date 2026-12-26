@@ -32,11 +32,9 @@ export function createFiles(ctx) {
     }
     const file = `${sha.slice(0, 8)}-${name}`;
     fs.renameSync(tmp, path.join(RAW, file));
-    const segLen = 15;
-    const gap = duration >= 600 ? 30 : 10;
     const src = {
-      id: "s" + sha.slice(0, 8), sha256: sha, name, file: `raw/${file}`, duration, segLen, gap,
-      offset: Math.floor(Math.random() * (segLen + gap)), created: new Date().toISOString(), used: [],
+      id: "s" + sha.slice(0, 8), sha256: sha, name, file: `raw/${file}`, duration,
+      created: new Date().toISOString(), used: [],
     };
     sources.push(src);
     writeJson("sources.json", sources);
