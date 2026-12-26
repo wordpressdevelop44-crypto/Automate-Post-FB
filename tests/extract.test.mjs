@@ -1,0 +1,159 @@
+// Tes ekstraksi dua tahap (daftar reel + baca teks tanpa login). agy TIDAK dijalankan (DASH_NO_LAUNCH=1 di helper).
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { makeSandbox, startGraph, startDashboard } from "./helpers.mjs";
+import { parseReelRefs, mergeIds } from "../dashboard/extract.mjs";
+
+let sb, g, d;
+before(async () => { sb = makeSandbox(); g = await startGraph(); d = await startDashboard(sb.root, g.base); });
+after(async () => { d.stop(); await g.stop(); sb.clean(); });
+
+const inbox = (f) => path.join(sb.root, "data", "inbox", f);
+const readInbox = (f) => fs.readFileSync(inbox(f), "utf8");
+const IDS = ["1000000000001", "1000000000002", "1000000000003", "1000000000004", "1000000000005"]; // tertua → terbaru
+
+test("parseReelRefs: ID dan link reel diterima, link share/lain ditolak, duplikat dibuang", () => {
+  const r = parseReelRefs(`
+    # komentar
+    https://www.facebook.com/reel/1000000000001
+    https://m.facebook.com/reel/1000000000002/?s=fb_shorts_profile&stack_idx=0
+    1000000000003, 1000000000003
+    https://www.facebook.com/share/r/contohLink/
+    https://jahat.example/reel/1000000000009
+    abc
+  `);
+  assert.deepEqual(r.ids, ["1000000000001", "1000000000002", "1000000000003"]);
+  assert.equal(r.rejected.length, 3);
+  assert.deepEqual(parseReelRefs(["12345", "12345", "x"]).ids, ["12345"]);
+});
+
+test("mergeIds: tambah di belakang; pindai lengkap menjadi acuan urutan", () => {
+  assert.deepEqual(mergeIds(["1", "2"], ["2", "3"], false), ["1", "2", "3"]);
+  assert.deepEqual(mergeIds(["3", "9"], ["1", "2", "3"], true), ["1", "2", "3", "9"]);
+});
+
+test("baca teks ditolak bila daftar reel belum ada", async () => {
+  const r = await d.api("POST", "/api/extract/start", { accountId: "a1", count: 2 });
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /daftar/i);
+});
+
+test("impor manual: validasi, urutan, dan pengaman Origin", async () => {
+  assert.equal((await d.api("POST", "/api/index/import", { accountId: "a1", text: "bukan link" })).status, 400);
+  assert.equal((await d.api("POST", "/api/index/import", { accountId: "a1", text: IDS[0] }, { origin: "https://jahat.example" })).status, 403);
+  assert.equal((await d.api("POST", "/api/index/import", { accountId: "zz", text: IDS[0] })).status, 400);
+  // tempel dari tab Reels (terbaru di atas) → disimpan tertua di depan
+  const r = await d.api("POST", "/api/index/import", { accountId: "a1", text: [...IDS].reverse().join("\n") + "\nsampah", order: "newest" });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.added, 5);
+  assert.equal(r.body.rejected, 1);
+  assert.deepEqual(sb.read("reel-index.json").a1.reels, IDS);
+  const again = await d.api("POST", "/api/index/import", { accountId: "a1", text: IDS.join("\n") });
+  assert.equal(again.body.added, 0, "tidak ada duplikat");
+  const sum = (await d.api("GET", "/api/index")).body.find((x) => x.account_id === "a1");
+  assert.equal(sum.count, 5);
+  assert.equal(sum.remaining, 5);
+  assert.equal(sum.complete, false);
+});
+
+test("ekspor lalu impor di mesin lain menghasilkan daftar yang sama", async () => {
+  const ex = await d.api("GET", "/api/index/export?accountId=a1");
+  assert.equal(ex.status, 200);
+  assert.deepEqual(ex.body.text.trim().split("\n"), IDS);
+  assert.equal((await d.api("GET", "/api/index/export?accountId=a4")).status, 400, "akun tanpa daftar");
+});
+
+test("baca teks: ambil ID tertua yang belum diekstrak, browser bersih tanpa login", async () => {
+  // reel tertua sudah punya teks → dilewati
+  const reels = sb.read("reels.json");
+  reels.push({ id: IDS[0], account: "a1", source_url: `https://www.facebook.com/reel/${IDS[0]}`, title: "T", lines: ["x"], verified: true });
+  sb.write("reels.json", reels);
+
+  const r = await d.api("POST", "/api/extract/start", { accountId: "a1", count: 2 });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.launched, false, "tes tidak boleh menjalankan agy");
+  assert.deepEqual(r.body.job.targets, [IDS[1], IDS[2]]);
+
+  const prompt = readInbox(`${r.body.job.id}.prompt.txt`);
+  assert.ok(prompt.indexOf(IDS[1]) > 0 && prompt.indexOf(IDS[1]) < prompt.indexOf(IDS[2]), "urut tertua dulu");
+  assert.ok(!prompt.includes(IDS[0]) && !prompt.includes(IDS[3]));
+  assert.ok(prompt.includes('server MCP "chrome-anon"'));
+  assert.ok(!/tab Reels/.test(prompt), "tidak menyuruh scroll tab Reels");
+  assert.match(prompt, /CAPTCHA/);
+
+  const st = JSON.parse(readInbox(`${r.body.job.id}.settings.json`));
+  assert.ok(st.permissions.allow.includes("mcp(chrome-anon/*)"));
+  assert.ok(!st.permissions.allow.includes("mcp(chrome-fb/*)"));
+  assert.ok(st.permissions.deny.includes("mcp(chrome-fb/*)") && st.permissions.deny.includes("mcp(chrome-devtools/*)"));
+  assert.ok(st.permissions.deny.some((x) => x.startsWith("write_file(") && x.endsWith("/data/reel-index.json)")));
+});
+
+test("baca teks: ID yang hasilnya belum diproses tidak diambil lagi", async () => {
+  const first = await d.api("POST", "/api/extract/start", { accountId: "a1", count: 1 });
+  const id = first.body.job.id;
+  assert.deepEqual(first.body.job.targets, [IDS[1]]);
+  fs.writeFileSync(inbox(`${id}.result.json`), JSON.stringify([{ source_url: `https://www.facebook.com/reel/${IDS[1]}`, title: "DID YOU KNOW", lines: ["a"], confident: true }]));
+  const next = await d.api("POST", "/api/extract/start", { accountId: "a1", count: 1 });
+  assert.deepEqual(next.body.job.targets, [IDS[2]], "IDS[1] masih menunggu ditinjau");
+  // setelah disimpan pemilik, ia masuk reels.json dan tetap tidak diambil
+  const acc = await d.api("POST", "/api/inbox/accept", { job: id, index: 0, edits: { source_url: `https://www.facebook.com/reel/${IDS[1]}`, title: "DID YOU KNOW", lines: ["a"] } });
+  assert.equal(acc.status, 200);
+  assert.equal(sb.read("state.json")[IDS[1]].status, "verified");
+});
+
+test("baca teks: semua sudah diekstrak → ditolak dengan pesan jelas", async () => {
+  const reels = sb.read("reels.json");
+  for (const id of IDS.slice(2)) reels.push({ id, account: "a1", source_url: `https://www.facebook.com/reel/${id}`, title: "T", lines: ["x"], verified: true });
+  sb.write("reels.json", reels);
+  const r = await d.api("POST", "/api/extract/start", { accountId: "a1", count: 3 });
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /sudah diekstrak/);
+});
+
+test("kumpulkan daftar: pakai chrome-fb, hasil divalidasi, digabung saat disimpan pemilik", async () => {
+  assert.equal((await d.api("POST", "/api/index/start", { accountId: "a2" })).status, 400, "akun tanpa link referensi");
+  const r = await d.api("POST", "/api/index/start", { accountId: "a4" });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.launched, false);
+  const id = r.body.job.id;
+  const prompt = readInbox(`${id}.prompt.txt`);
+  assert.ok(prompt.includes('server MCP "chrome-fb"') && /tab Reels/.test(prompt) && /reached_end/.test(prompt));
+  const st = JSON.parse(readInbox(`${id}.settings.json`));
+  assert.ok(st.permissions.allow.includes("mcp(chrome-fb/*)") && st.permissions.deny.includes("mcp(chrome-anon/*)"));
+
+  // hasil rusak → status error, tidak bisa disimpan
+  fs.writeFileSync(inbox(`${id}.result.json`), JSON.stringify({ reached_end: true, reel_ids: ["bukan-id"] }));
+  let item = (await d.api("GET", "/api/inbox")).body.find((j) => j.job.id === id);
+  assert.equal(item.status, "error");
+  assert.equal((await d.api("POST", "/api/index/accept", { job: id })).status, 400);
+
+  // hasil benar: terbaru di depan; disimpan tertua di depan
+  const newest = ["2000000000003", "2000000000002", "2000000000001"];
+  fs.writeFileSync(inbox(`${id}.result.json`), JSON.stringify({ reached_end: true, reel_ids: newest, notes: "ok" }));
+  item = (await d.api("GET", "/api/inbox")).body.find((j) => j.job.id === id);
+  assert.equal(item.status, "ready");
+  assert.equal(item.index.count, 3);
+  assert.equal(item.items.length, 0);
+  assert.equal(sb.read("reel-index.json").a4, undefined, "belum disimpan sebelum pemilik menekan tombol");
+
+  const acc = await d.api("POST", "/api/index/accept", { job: id });
+  assert.equal(acc.status, 200);
+  assert.deepEqual(sb.read("reel-index.json").a4.reels, [...newest].reverse());
+  assert.equal(sb.read("reel-index.json").a4.complete, true);
+  assert.equal(sb.read("reel-index.json").a4.source, "agy");
+  assert.equal((await d.api("POST", "/api/index/accept", { job: id })).status, 400, "tidak bisa disimpan dua kali");
+  assert.equal((await d.api("POST", "/api/index/accept", { job: "x../../etc" })).status, 400, "id tugas tidak valid");
+});
+
+test("kumpulkan daftar tidak menyentuh reels.json dan state.json", async () => {
+  const before = JSON.stringify([sb.read("reels.json").filter((r) => r.account === "a4"), Object.keys(sb.read("state.json")).length]);
+  const id = (await d.api("POST", "/api/index/start", { accountId: "a4" })).body.job.id;
+  fs.writeFileSync(inbox(`${id}.result.json`), JSON.stringify({ reached_end: false, reel_ids: ["2000000000009"] }));
+  await d.api("POST", "/api/index/accept", { job: id });
+  assert.equal(JSON.stringify([sb.read("reels.json").filter((r) => r.account === "a4"), Object.keys(sb.read("state.json")).length]), before);
+  const a4 = sb.read("reel-index.json").a4;
+  assert.equal(a4.reels.at(-1), "2000000000009");
+  assert.equal(a4.complete, true, "pindai parsial tidak menurunkan status lengkap sebelumnya");
+});

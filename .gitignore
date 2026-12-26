@@ -1,0 +1,9 @@
+node_modules/
+out/
+.env
+*.log
+assets/raw/
+# Data milik pemilik (akun, riwayat, teks, profil Page) tidak ikut Git.
+data/*
+!data/music.json
+downloads-baru/

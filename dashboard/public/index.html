@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard Reels</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><i>▶</i> Dashboard Reels</div>
+    <nav role="tablist" id="tabs" aria-label="Menu utama">
+      <span class="navmark" aria-hidden="true"></span>
+      <button role="tab" data-tab="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg><span class="lbl">Ringkasan</span></button>
+      <button role="tab" data-tab="calendar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span class="lbl">Kalender</span></button>
+      <button role="tab" data-tab="queue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span class="lbl">Antrean</span></button>
+      <button role="tab" data-tab="posts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5"/><path d="m21 3-6.5 18-4-7.5L3 9.5 21 3Z"/></svg><span class="lbl">Jadwal &amp; Posting</span></button>
+      <button role="tab" data-tab="extract"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/></svg><span class="lbl">Ekstrak Teks</span></button>
+      <button role="tab" data-tab="sources"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9.5 5 2.5-5 2.5z"/></svg><span class="lbl">Video Mentah</span></button>
+      <button role="tab" data-tab="accounts"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="4"/><path d="M4.5 20c.8-3.6 3.8-5.5 7.5-5.5s6.7 1.9 7.5 5.5"/></svg><span class="lbl">Akun</span></button>
+    </nav>
+  </aside>
+  <div class="mainwrap">
+    <header class="top"><h1 id="pageTitle">Ringkasan</h1><div class="top-right" id="topStatus"></div></header>
+    <main>
+      <section id="overview" role="tabpanel"></section>
+      <section id="calendar" role="tabpanel" class="hide"></section>
+      <section id="queue" role="tabpanel" class="hide"></section>
+      <section id="posts" role="tabpanel" class="hide"></section>
+      <section id="extract" role="tabpanel" class="hide"></section>
+      <section id="sources" role="tabpanel" class="hide"></section>
+      <section id="accounts" role="tabpanel" class="hide"></section>
+    </main>
+  </div>
+</div>
+<dialog id="dlg"><h3 id="dlgT"></h3><p id="dlgP"></p><div class="row"><button class="btn secondary" id="dlgNo">Kembali</button><button class="btn danger" id="dlgOk"></button></div></dialog>
+<dialog id="pub" class="wide"><div id="pubBody"></div></dialog>
+<div id="toasts" aria-live="polite"></div>
+
+<script src="/assets/js/core.js"></script>
+<script src="/assets/js/charts.js"></script>
+<script src="/assets/js/overview.js"></script>
+<script src="/assets/js/queue.js"></script>
+<script src="/assets/js/posts.js"></script>
+<script src="/assets/js/sources.js"></script>
+<script src="/assets/js/calendar.js"></script>
+<script src="/assets/js/accounts.js"></script>
+<script src="/assets/js/extract.js"></script>
+<script src="/assets/js/main.js"></script>
+</body>
+</html>

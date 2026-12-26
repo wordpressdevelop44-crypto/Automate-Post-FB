@@ -1,0 +1,458 @@
+// Ekstraksi teks reel lewat agy, dua tahap:
+//  A. Kumpulkan daftar link reel (jarang, butuh login) → data/reel-index.json
+//     startIndexJob → agy (browser chrome-fb, profil login) scroll tab Reels dan hanya menulis ID reel
+//     acceptIndex   → dashboard memvalidasi lalu menggabungkan ID ke reel-index.json
+//     importLinks / exportIndex → tempel link manual, atau pindahkan daftar antar mesin (laptop → RDP)
+//  B. Baca teks (rutin, tanpa login):
+//     startJob → ambil N ID tertua yang belum diekstrak dari reel-index.json, agy membuka link langsung
+//                lewat browser bersih chrome-anon (tanpa login), hasil ke data/inbox/<id>.result.json
+//     listInbox → dashboard menampilkan hasil untuk ditinjau
+//     acceptItem → teks yang sudah Anda cek disimpan ke data/reels.json (verified: true)
+// Hasil agy tidak pernah dipercaya begitu saja: divalidasi dan dicek manual dulu.
+import fs from "node:fs";
+import path from "node:path";
+import { spawn, spawnSync } from "node:child_process";
+
+// Model bawaan agy untuk tugas ekstraksi. Daftar model: `agy models`.
+const AGY_MODEL = "gemini-4-neon-medium";
+const AGY_EFFORT = "medium";
+
+// Server MCP browser. chrome-fb = profil Chrome yang sudah login (hanya untuk mengumpulkan daftar).
+// chrome-anon = browser bersih sementara tanpa login (untuk membaca teks), didaftarkan sekali dengan:
+//   agy mcp add chrome-anon -- npx.cmd -y chrome-devtools-mcp@latest --isolated --headless
+export const BROWSER_LOGIN = "chrome-fb";
+export const BROWSER_ANON = "chrome-anon";
+
+const ID_RE = /^\d{5,25}$/;
+const REEL_URL_RE = /^https:\/\/(?:www\.|m\.|web\.)?facebook\.com\/reel\/(\d{5,25})(?:[/?#].*)?$/;
+
+/** Ambil ID reel dari daftar (array atau teks bebas: ID angka atau link facebook.com/reel/<id>). */
+export function parseReelRefs(input) {
+  const tokens = Array.isArray(input)
+    ? input.map(String)
+    : String(input ?? "").split(/\r?\n/).filter((l) => !l.trim().startsWith("#")).flatMap((l) => l.split(/[\s,;]+/));
+  const ids = [], rejected = [], seen = new Set();
+  for (let t of tokens) {
+    t = t.trim();
+    if (!t || t.startsWith("#")) continue;
+    const id = ID_RE.test(t) ? t : t.match(REEL_URL_RE)?.[1];
+    if (!id) { rejected.push(t.slice(0, 80)); continue; }
+    if (!seen.has(id)) { seen.add(id); ids.push(id); }
+  }
+  return { ids, rejected };
+}
+
+/** Gabung ID baru ke daftar lama (keduanya tertua → terbaru). Hasil pindai lengkap menjadi acuan urutan. */
+export function mergeIds(prev, ids, complete) {
+  if (complete) {
+    const set = new Set(ids);
+    return [...ids, ...prev.filter((x) => !set.has(x))];
+  }
+  const set = new Set(prev);
+  return [...prev, ...ids.filter((x) => !set.has(x))];
+}
+
+export function createExtractor({ ROOT, DATA, readJson, writeJson }) {
+  const INBOX = path.join(DATA, "inbox");
+  fs.mkdirSync(INBOX, { recursive: true });
+  const f = (id, ext) => path.join(INBOX, `${id}.${ext}`);
+
+  // agy yang dijalankan server ini. Saat server berhenti, seluruh pohon prosesnya ikut dimatikan.
+  const children = new Set();
+  const killTreeSync = () => {
+    for (const pid of children) spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+  };
+  process.on("exit", killTreeSync);
+  for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => process.exit(0));
+  const okId = (id) => /^x[a-z0-9]{4,12}$/.test(id);
+
+  const readFile = (p) => JSON.parse(fs.readFileSync(p, "utf8").replace(/^﻿/, ""));
+
+  function reelIdFromUrl(url) {
+    const m = String(url || "").match(/\/reel\/(\d+)|[?&]v=(\d+)|\/videos\/(\d+)/);
+    return m ? m[1] || m[2] || m[3] : null;
+  }
+
+  const alive = (pid) => {
+    if (!pid) return false;
+    try { process.kill(pid, 0); return true; } catch { return false; }
+  };
+
+  // ---------- daftar reel (data/reel-index.json) ----------
+  const readIndex = () => { try { return readJson("reel-index.json"); } catch { return {}; } };
+  const findAccount = (id) => readJson("accounts.json").find((a) => a.id === id);
+
+  function extractedIds(accountId) {
+    const out = new Set();
+    for (const r of readJson("reels.json")) {
+      if (r.account !== accountId) continue;
+      out.add(String(r.id));
+      const u = reelIdFromUrl(r.source_url);
+      if (u) out.add(u);
+    }
+    return out;
+  }
+
+  /** ID yang sedang dikerjakan tugas ekstraksi lain (berjalan, atau hasilnya belum diproses). */
+  function pendingTargets(accountId) {
+    const out = new Set();
+    for (const name of fs.readdirSync(INBOX)) {
+      const m = name.match(/^(x[a-z0-9]+)\.job\.json$/);
+      if (!m) continue;
+      let job;
+      try { job = readFile(path.join(INBOX, name)); } catch { continue; }
+      if ((job.kind || "extract") !== "extract" || job.account_id !== accountId) continue;
+      const resFile = f(job.id, "result.json");
+      if (!fs.existsSync(resFile)) {
+        if (alive(job.pid)) for (const t of job.targets || []) out.add(t);
+        continue;
+      }
+      try {
+        const arr = readFile(resFile);
+        if (!Array.isArray(arr)) continue;
+        arr.forEach((raw, i) => {
+          if ((job.handled || []).includes(i)) return;
+          const id = reelIdFromUrl(raw?.source_url);
+          if (id) out.add(id);
+        });
+      } catch { /* hasil rusak: dilewati */ }
+    }
+    return out;
+  }
+
+  function indexSummary() {
+    const idx = readIndex();
+    return readJson("accounts.json").map((a) => {
+      const e = idx[a.id];
+      const reels = e?.reels || [];
+      let remaining = 0;
+      if (reels.length) {
+        const done = extractedIds(a.id), pend = pendingTargets(a.id);
+        remaining = reels.filter((id) => !done.has(id) && !pend.has(id)).length;
+      }
+      return { account_id: a.id, count: reels.length, remaining, complete: e?.complete === true, collected: e?.collected || "", source: e?.source || "" };
+    });
+  }
+
+  function saveIndex(accountId, ids, { complete, source }) {
+    const idx = readIndex();
+    const prev = idx[accountId]?.reels || [];
+    const merged = mergeIds(prev, ids, complete);
+    const added = merged.length - prev.length;
+    idx[accountId] = {
+      collected: new Date().toISOString().slice(0, 10),
+      complete: complete === true || (idx[accountId]?.complete === true && !complete),
+      source: source || idx[accountId]?.source || "manual",
+      reels: merged,
+    };
+    writeJson("reel-index.json", idx);
+    return { added, total: merged.length, complete: idx[accountId].complete };
+  }
+
+  function exportIndex(accountId) {
+    if (!findAccount(accountId)) throw new Error("Akun tidak ditemukan.");
+    const e = readIndex()[accountId];
+    if (!e?.reels?.length) throw new Error("Akun ini belum punya daftar reel.");
+    return e.reels.join("\n") + "\n";
+  }
+
+  /** Tempel link/ID manual. order: "oldest" (default, seperti hasil ekspor) atau "newest" (seperti tampilan tab Reels). */
+  function importLinks(accountId, text, order = "oldest") {
+    if (!findAccount(accountId)) throw new Error("Akun tidak ditemukan.");
+    const { ids, rejected } = parseReelRefs(text);
+    if (ids.length === 0) throw new Error("Tidak ada link reel yang valid. Format: facebook.com/reel/<angka> atau ID angka, satu per baris.");
+    if (ids.length > 5000) throw new Error("Terlalu banyak (maksimal 5000).");
+    if (order === "newest") ids.reverse();
+    return { ...saveIndex(accountId, ids, { complete: false, source: "manual" }), rejected: rejected.length };
+  }
+
+  // ---------- pengaturan izin & peluncuran agy ----------
+  function writeSettings(id, browser) {
+    // Izin hanya untuk sesi agy ini (lewat --settings, tidak disimpan permanen):
+    //  - allow: tool browser yang dipakai tahap ini dan halaman Facebook saja. Tool lain tetap minta persetujuan.
+    //  - deny: browser tahap lain, Chrome utama pemilik, serta file data dan kode proyek. Hasil hanya lewat data/inbox/.
+    // (Penulisan di dalam folder proyek diizinkan bawaan oleh agy, jadi pembatasnya adalah deny.)
+    const fwd = ROOT.replace(/\\/g, "/");
+    const other = browser === BROWSER_ANON ? BROWSER_LOGIN : BROWSER_ANON;
+    const settings = {
+      permissions: {
+        allow: [
+          `mcp(${browser}/*)`,
+          ...["www.facebook.com", "m.facebook.com", "web.facebook.com", "facebook.com"].flatMap((h) => [`execute_url(${h})`, `read_url(${h})`]),
+        ],
+        deny: [
+          `mcp(${other}/*)`,
+          // Jangan sentuh Chrome utama pemilik (server chrome-devtools memakai --autoConnect).
+          "mcp(chrome-devtools/*)",
+          ...["reels", "state", "accounts", "sources", "batches", "reel-index"].map((n) => `write_file(${fwd}/data/${n}.json)`),
+          // Catatan: wildcard folder pada deny terbukti TIDAK bekerja di agy, jadi hanya file persis yang dilindungi.
+          `write_file(${fwd}/AGENTS.md)`,
+          `write_file(${fwd}/package.json)`,
+          `write_file(${fwd}/.env)`,
+        ],
+      },
+    };
+    fs.writeFileSync(f(id, "settings.json"), JSON.stringify(settings, null, 2) + "\n");
+  }
+
+  function launch(id, job) {
+    // agy dijalankan di latar belakang (headless, tanpa jendela). Argumen berupa array,
+    // nilainya dari id buatan server dan konstanta, bukan dari input pengguna.
+    const args = [
+      "--model", AGY_MODEL,
+      "--effort", AGY_EFFORT,
+      "--settings", `data\\inbox\\${id}.settings.json`,
+      "--print-timeout", "900s",
+      "-p", `Baca file data\\inbox\\${id}.prompt.txt lalu kerjakan persis instruksi di dalamnya.`,
+    ];
+    if (process.env.DASH_NO_LAUNCH) return false;
+    const fd = fs.openSync(f(id, "log"), "a");
+    // TIDAK memakai detached: proses tanpa konsol membuat tiap server MCP turunan agy membuka
+    // jendela cmd sendiri. Tanpa detached + windowsHide, semuanya berbagi satu konsol tersembunyi.
+    const p = spawn("agy", args, { cwd: ROOT, stdio: ["ignore", fd, fd], windowsHide: true });
+    p.on("error", (e) => fs.appendFileSync(f(id, "log"), `\n[gagal menjalankan agy: ${e.message}]\n`));
+    p.on("exit", () => children.delete(p.pid));
+    fs.closeSync(fd);
+    if (!p.pid) return false;
+    children.add(p.pid);
+    job.pid = p.pid;
+    fs.writeFileSync(f(id, "job.json"), JSON.stringify(job, null, 2) + "\n");
+    return true;
+  }
+
+  const reelUrl = (id) => `https://www.facebook.com/reel/${id}`;
+
+  // ---------- tahap B: baca teks tanpa login ----------
+  function buildPrompt(job, account, targets) {
+    const rel = `data\\inbox\\${job.id}.result.json`;
+    return `Tugas: ekstrak teks overlay dari reel Facebook publik, urut dari yang tertua (sesuai daftar di bawah).
+Baca AGENTS.md di folder ini dan ikuti aturannya. Aturan utama: teks harus PERSIS sama dengan di video, jangan direvisi, diringkas, atau diperbaiki.
+
+Akun: ${account.name}${account.reference_page ? ` (referensi: ${account.reference_page})` : ""}
+
+Cara kerja:
+0. Pakai HANYA tool browser dari server MCP "${BROWSER_ANON}" (browser bersih tanpa login). Jangan memakai "${BROWSER_LOGIN}" atau "chrome-devtools".
+1. Buka link di bawah SATU PER SATU, urut dari atas. Jangan berpindah reel dengan panah atau scroll di pemutar (itu meminta login); buka tiap link langsung.
+${targets.map((id, i) => `   ${i + 1}. ${reelUrl(id)}`).join("\n")}
+2. Jika muncul pop-up login "See more on Facebook", tutup dengan tombol X (Close). Itu diizinkan. JANGAN mengisi email, password, atau kode apa pun.
+3. Jika halaman tetap memaksa login dan pop-up tidak bisa ditutup, atau muncul CAPTCHA / checkpoint / "verifikasi bahwa kamu manusia": BERHENTI. Jangan mencoba melewatinya. Tulis hasil dari reel yang sudah terbaca saja, dan jelaskan alasan berhenti di notes item terakhir.
+4. Beri jeda sekitar 5–10 detik antar reel. Jangan membuka reel di luar daftar.
+5. Untuk tiap reel: putar, ambil frame saat SELURUH teks overlay tampil, lalu salin teksnya persis. Jika teks muncul bertahap, pastikan semua barisnya terbaca. Isi source_url dengan link reel di atas.
+6. Jika ada karakter yang tidak yakin (tertutup caption/tombol, buram, terpotong), JANGAN menebak. Tulis di notes dan set confident ke false. Jika reel tidak bisa dibuka atau tidak ada teks, isi lines dengan [] dan jelaskan di notes.
+
+Hasil: tulis SATU file JSON ke ${rel} (hanya file ini, jangan mengubah file lain). Isinya array, satu objek per reel yang dicoba:
+{"source_url": "<link reel>", "title": "<judul overlay, mis. DID YOU KNOW>", "lines": ["<baris 1>", "<baris 2>"], "outro": ["<baris penutup jika ada>"], "confident": true, "notes": ""}
+Jangan memakai kata verified di hasilnya. Pengecekan akhir dilakukan pemilik lewat dashboard.
+`;
+  }
+
+  function startJob(accountId, count) {
+    const account = findAccount(accountId);
+    if (!account) throw new Error("Akun tidak ditemukan.");
+    count = Math.floor(Number(count));
+    if (!(count >= 1 && count <= 10)) throw new Error("Jumlah video 1–10.");
+    const list = readIndex()[accountId]?.reels || [];
+    if (list.length === 0) throw new Error("Akun ini belum punya daftar reel. Kumpulkan daftar dulu (butuh login) atau tempel link reel.");
+    const done = extractedIds(accountId), pend = pendingTargets(accountId);
+    const targets = list.filter((id) => !done.has(id) && !pend.has(id)).slice(0, count);
+    if (targets.length === 0) throw new Error("Semua reel di daftar sudah diekstrak atau sedang dikerjakan. Kumpulkan ulang daftar untuk reel yang lebih baru.");
+
+    const id = "x" + Date.now().toString(36);
+    const job = { id, kind: "extract", account_id: accountId, count: targets.length, targets, created: new Date().toISOString(), handled: [] };
+    fs.writeFileSync(f(id, "prompt.txt"), buildPrompt(job, account, targets));
+    fs.writeFileSync(f(id, "job.json"), JSON.stringify(job, null, 2) + "\n");
+    writeSettings(id, BROWSER_ANON);
+    const launched = launch(id, job);
+    return { job, launched };
+  }
+
+  // ---------- tahap A: kumpulkan daftar link (butuh login) ----------
+  function buildIndexPrompt(job, account) {
+    const rel = `data\\inbox\\${job.id}.result.json`;
+    return `Tugas: kumpulkan DAFTAR ID reel dari satu Page Facebook. Jangan membaca teks videonya.
+Baca AGENTS.md di folder ini dan ikuti aturannya.
+
+Page referensi (${account.name}): ${account.reference_url}
+
+Cara kerja:
+0. Pakai HANYA tool browser dari server MCP "${BROWSER_LOGIN}" (Chrome khusus dengan profil login). Jangan memakai "${BROWSER_ANON}" atau "chrome-devtools".
+1. Buka link di browser, lalu buka tab Reels page itu.
+2. Scroll turun PELAN (jeda 2–3 detik tiap scroll) sampai tidak ada reel baru muncul setelah 3 kali scroll berturut-turut, atau sampai batas 400 reel. Jangan membuka reel satu per satu.
+3. Dari halaman, kumpulkan semua angka ID dari tautan berbentuk /reel/<angka>. Catat sesuai urutan tampil di halaman (biasanya terbaru di atas), tanpa duplikat.
+4. Jika halaman meminta login, JANGAN mengisi email, password, atau kode apa pun. Berhenti dan minta saya (pemilik) login sendiri di browser. Jika muncul CAPTCHA atau checkpoint, berhenti dan jelaskan.
+
+Hasil: tulis SATU file JSON ke ${rel} (hanya file ini, jangan mengubah file lain). Isinya objek:
+{"reached_end": true, "reel_ids": ["<id terbaru>", "...", "<id tertua>"], "notes": ""}
+reached_end = true HANYA jika Anda benar-benar sudah sampai ujung daftar (tidak ada reel baru setelah scroll). Jika berhenti karena batas, login, atau kendala lain, isi false dan jelaskan di notes.
+`;
+  }
+
+  function startIndexJob(accountId) {
+    const account = findAccount(accountId);
+    if (!account) throw new Error("Akun tidak ditemukan.");
+    if (!account.reference_url) throw new Error("Akun ini belum punya link referensi.");
+    const id = "x" + Date.now().toString(36);
+    const job = { id, kind: "index", account_id: accountId, count: 0, created: new Date().toISOString(), handled: [] };
+    fs.writeFileSync(f(id, "prompt.txt"), buildIndexPrompt(job, account));
+    fs.writeFileSync(f(id, "job.json"), JSON.stringify(job, null, 2) + "\n");
+    writeSettings(id, BROWSER_LOGIN);
+    const launched = launch(id, job);
+    return { job, launched };
+  }
+
+  function readIndexResult(jobId) {
+    const obj = readFile(f(jobId, "result.json"));
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) throw new Error("Isi hasil bukan objek.");
+    const { ids, rejected } = parseReelRefs(obj.reel_ids);
+    if (ids.length === 0) throw new Error("Tidak ada ID reel yang valid di hasil.");
+    return { newestFirst: ids, rejected: rejected.length, reached_end: obj.reached_end === true, notes: cleanStr(obj.notes, 500) };
+  }
+
+  function acceptIndex(jobId) {
+    if (!okId(jobId) || !fs.existsSync(f(jobId, "job.json"))) throw new Error("Tugas tidak ditemukan.");
+    const jf = f(jobId, "job.json");
+    const job = readFile(jf);
+    if (job.kind !== "index") throw new Error("Ini bukan tugas daftar reel.");
+    if (job.accepted) throw new Error("Daftar ini sudah disimpan.");
+    if (!fs.existsSync(f(jobId, "result.json"))) throw new Error("Belum ada hasil.");
+    const r = readIndexResult(jobId);
+    const out = saveIndex(job.account_id, [...r.newestFirst].reverse(), { complete: r.reached_end, source: "agy" });
+    job.accepted = true;
+    fs.writeFileSync(jf, JSON.stringify(job, null, 2) + "\n");
+    return out;
+  }
+
+  function rejectIndex(jobId) {
+    if (!okId(jobId) || !fs.existsSync(f(jobId, "job.json"))) throw new Error("Tugas tidak ditemukan.");
+    const jf = f(jobId, "job.json");
+    const job = readFile(jf);
+    if (job.kind !== "index") throw new Error("Ini bukan tugas daftar reel.");
+    job.accepted = true;
+    fs.writeFileSync(jf, JSON.stringify(job, null, 2) + "\n");
+  }
+
+  // ---------- umum ----------
+  function tailLog(id, n = 800) {
+    try {
+      const s = fs.readFileSync(f(id, "log"), "utf8").replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "").replace(/^﻿/, "").trim();
+      return s.slice(-n);
+    } catch { return ""; }
+  }
+
+  function cancelJob(jobId) {
+    if (!okId(jobId) || !fs.existsSync(f(jobId, "job.json"))) throw new Error("Tugas tidak ditemukan.");
+    const job = readFile(f(jobId, "job.json"));
+    if (!alive(job.pid)) throw new Error("Tugas ini tidak sedang berjalan.");
+    // pid berasal dari file tugas buatan server ini
+    spawn("taskkill", ["/PID", String(Number(job.pid)), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => {});
+    fs.appendFileSync(f(jobId, "log"), "\n[dibatalkan dari dashboard]\n");
+  }
+
+  function cleanStr(s, max) {
+    return typeof s === "string" ? s.replace(/\r/g, "").trim().slice(0, max) : "";
+  }
+
+  function normalize(raw) {
+    const lines = (Array.isArray(raw.lines) ? raw.lines : []).map((x) => cleanStr(x, 300)).filter(Boolean).slice(0, 20);
+    const outro = (Array.isArray(raw.outro) ? raw.outro : []).map((x) => cleanStr(x, 300)).filter(Boolean).slice(0, 5);
+    const url = cleanStr(raw.source_url, 300);
+    return {
+      source_url: /^https:\/\/(www\.|m\.)?facebook\.com\//.test(url) || /^https:\/\/fb\.watch\//.test(url) ? url : "",
+      title: cleanStr(raw.title, 100),
+      lines,
+      outro,
+      confident: raw.confident === true,
+      notes: cleanStr(raw.notes, 500),
+    };
+  }
+
+  function listInbox() {
+    const out = [];
+    for (const name of fs.readdirSync(INBOX)) {
+      const m = name.match(/^(x[a-z0-9]+)\.job\.json$/);
+      if (!m) continue;
+      const job = readFile(path.join(INBOX, name));
+      const kind = job.kind === "index" ? "index" : "extract";
+      const resFile = f(job.id, "result.json");
+      let status = "waiting";
+      let items = [];
+      let index = null;
+      let error = "";
+      const hasResult = fs.existsSync(resFile);
+      if (!hasResult && job.pid) {
+        if (alive(job.pid)) status = "running";
+        else {
+          status = "failed";
+          error = "agy berhenti tanpa menulis hasil.";
+        }
+      }
+      if (hasResult) {
+        try {
+          if (kind === "index") {
+            const r = readIndexResult(job.id);
+            index = { count: r.newestFirst.length, reached_end: r.reached_end, notes: r.notes, accepted: job.accepted === true };
+          } else {
+            const arr = readFile(resFile);
+            if (!Array.isArray(arr)) throw new Error("Isi hasil bukan array.");
+            items = arr.map((raw, i) => ({ index: i, ...normalize(raw || {}) })).filter((i) => !job.handled.includes(i.index));
+          }
+          status = "ready";
+        } catch (e) {
+          status = "error";
+          error = "Hasil dari agy tidak bisa dibaca: " + e.message;
+        }
+      }
+      out.push({
+        job: { id: job.id, kind, account_id: job.account_id, count: job.count, created: job.created },
+        status, error, items, index,
+        log: status === "running" || status === "failed" ? tailLog(job.id) : "",
+      });
+    }
+    return out.sort((a, b) => b.job.created.localeCompare(a.job.created));
+  }
+
+  function markHandled(jobId, index) {
+    const jf = f(jobId, "job.json");
+    const job = readFile(jf);
+    if (!job.handled.includes(index)) job.handled.push(index);
+    fs.writeFileSync(jf, JSON.stringify(job, null, 2) + "\n");
+  }
+
+  function acceptItem(jobId, index, edits) {
+    if (!okId(jobId) || !fs.existsSync(f(jobId, "job.json"))) throw new Error("Tugas tidak ditemukan.");
+    const job = readFile(f(jobId, "job.json"));
+    if (job.handled.includes(index)) throw new Error("Item ini sudah diproses.");
+    const item = normalize(edits || {});
+    if (!item.title) throw new Error("Judul tidak boleh kosong.");
+    if (item.lines.length === 0) throw new Error("Isi teks tidak boleh kosong.");
+
+    const reels = readJson("reels.json");
+    const rid = reelIdFromUrl(item.source_url) || "m" + Date.now().toString(36);
+    if (reels.some((r) => r.id === rid)) throw new Error("Reel ini sudah ada di daftar teks.");
+    const account = readJson("accounts.json").find((a) => a.id === job.account_id);
+    reels.push({
+      id: rid,
+      account: job.account_id,
+      source_url: item.source_url,
+      source_page: account?.reference_page || "",
+      title: item.title,
+      lines: item.lines,
+      outro: item.outro,
+      verified: true,
+      notes: `Diekstrak oleh agy (tugas ${jobId}), dicek pemilik lewat dashboard.${item.notes ? " Catatan agy: " + item.notes : ""}`,
+    });
+    writeJson("reels.json", reels);
+    const state = readJson("state.json");
+    state[rid] = { status: "verified", updated: new Date().toISOString().slice(0, 10) };
+    writeJson("state.json", state);
+    markHandled(jobId, index);
+    return { id: rid };
+  }
+
+  function rejectItem(jobId, index) {
+    if (!okId(jobId) || !fs.existsSync(f(jobId, "job.json"))) throw new Error("Tugas tidak ditemukan.");
+    markHandled(jobId, index);
+  }
+
+  return { startJob, startIndexJob, acceptIndex, rejectIndex, importLinks, exportIndex, indexSummary, listInbox, acceptItem, rejectItem, cancelJob };
+}

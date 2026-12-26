@@ -1,0 +1,25 @@
+{
+  "name": "facebook-page-automation",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "studio": "remotion studio remotion/index.ts --public-dir=assets",
+    "render": "node scripts/render.mjs",
+    "dashboard": "node dashboard/server.mjs",
+    "fb:check": "node scripts/fb-check.mjs",
+    "publish": "node scripts/publish.mjs",
+    "schedule": "node scripts/schedule.mjs",
+    "test": "node --test \"tests/*.test.mjs\""
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.0",
+    "typescript": "^5.5.0"
+  }
+}

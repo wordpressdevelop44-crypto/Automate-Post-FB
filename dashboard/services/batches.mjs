@@ -1,0 +1,74 @@
+// Tampilan state dan pengelolaan batch (satu batch = satu video mentah dipotong untuk akun aktif).
+import { capacity, pickSegments } from "../allocator.mjs";
+
+export function createBatchService(ctx) {
+  const { readJson, writeJson, renderer, fb, activeAccounts } = ctx;
+
+  function view() {
+    const nAct = Math.max(1, activeAccounts().length);
+    const sources = readJson("sources.json").map((s) => ({ ...s, capacity: capacity(s, nAct) }));
+    const batches = readJson("batches.json");
+    if (renderer.reconcile(batches)) writeJson("batches.json", batches);
+    renderer.decorate(batches);
+    const reels = readJson("reels.json");
+    const usedReel = new Set(batches.flatMap((b) => b.items.map((i) => i.reel_id).filter(Boolean)));
+    const accounts = readJson("accounts.json").map((a) => ({
+      ...a,
+      texts_total: reels.filter((r) => r.account === a.id).length,
+      texts_available: reels.filter((r) => r.account === a.id && r.verified && !usedReel.has(r.id)).length,
+    }));
+    // Status per teks (rendered/scheduled/posted) untuk tampilan. Tidak membawa token apa pun.
+    const state = readJson("state.json");
+    const texts = reels.map((r) => ({
+      id: r.id, account: r.account, title: r.title, first: r.lines?.[0] || "", verified: !!r.verified,
+      status: state[r.id]?.status || (r.verified ? "verified" : "extracted"),
+      scheduled_for: state[r.id]?.scheduled_for || null,
+      fb_video_id: state[r.id]?.fb_video_id || null,
+      updated: state[r.id]?.updated || null,
+    }));
+    const profiles = fb.readProfiles();
+    // profile: nama dan foto Page dari Facebook (null bila belum pernah diambil). pic memakai ?v supaya cache browser ikut berganti.
+    const profile = (id) => { const p = profiles[id]; return p?.name ? { name: p.name, pic: p.pic ? `/profile/${id}.jpg?v=${Date.parse(p.fetched) || 0}` : null } : null; };
+    return { accounts: accounts.map((a) => ({ ...a, fb: fb.configured(a.id), health: ctx.state.healthCache[a.id] || null, profile: profile(a.id) })), sources, batches, texts };
+  }
+
+  function createBatch(sourceId) {
+    const sources = readJson("sources.json");
+    const src = sources.find((s) => s.id === sourceId);
+    if (!src) throw new Error("Video mentah tidak ditemukan.");
+    const accounts = activeAccounts();
+    if (!accounts.length) throw new Error("Tidak ada akun aktif.");
+    const batches = readJson("batches.json");
+    const reels = readJson("reels.json");
+    const usedReel = new Set(batches.flatMap((b) => b.items.map((i) => i.reel_id).filter(Boolean)));
+
+    const segs = pickSegments(src, accounts.length);
+    const takenNow = new Set();
+    const items = accounts.map((a, i) => {
+      const reel = reels.find((r) => r.account === a.id && r.verified && !usedReel.has(r.id) && !takenNow.has(r.id));
+      if (reel) takenNow.add(reel.id);
+      return { account_id: a.id, start: segs[i].start, end: segs[i].end, reel_id: reel ? reel.id : null, status: reel ? "ready" : "waiting_text" };
+    });
+    const batch = { id: "b" + Date.now().toString(36), source_id: src.id, created: new Date().toISOString(), items };
+    src.used.push(...segs.map((s, i) => ({ ...s, batch_id: batch.id, account_id: accounts[i].id })));
+    batches.push(batch);
+    writeJson("sources.json", sources);
+    writeJson("batches.json", batches);
+    return batch;
+  }
+
+  function deleteBatch(id) {
+    const batches = readJson("batches.json");
+    const b = batches.find((x) => x.id === id);
+    if (!b) throw new Error("Batch tidak ditemukan.");
+    if (b.items.some((i) => !["ready", "waiting_text", "failed"].includes(i.status)))
+      throw new Error("Batch sudah diproses, tidak bisa dihapus.");
+    const sources = readJson("sources.json");
+    const src = sources.find((s) => s.id === b.source_id);
+    if (src) src.used = src.used.filter((u) => u.batch_id !== id);
+    writeJson("sources.json", sources);
+    writeJson("batches.json", batches.filter((x) => x.id !== id));
+  }
+
+  return { view, createBatch, deleteBatch };
+}
