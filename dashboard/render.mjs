@@ -134,6 +134,7 @@ export function createRenderer({ ROOT, DATA, readJson, writeJson }) {
     p.on("exit", () => children.delete(p.pid));
     children.add(p.pid);
     item.status = "rendering";
+    delete item.cancelled;
     item.pid = p.pid;
     delete item.error;
     delete item.out_file;
@@ -145,6 +146,8 @@ export function createRenderer({ ROOT, DATA, readJson, writeJson }) {
     const batches = readJson("batches.json");
     const item = batches.find((b) => b.id === batchId)?.items.find((i) => i.account_id === accountId);
     if (!item || item.status !== "rendering" || !alive(item.pid)) throw new Error("Tidak ada render yang berjalan untuk item ini.");
+    item.cancelled = true; // produksi otomatis tidak mengulang render yang dibatalkan pemilik
+    writeJson("batches.json", batches);
     spawn("taskkill", ["/PID", String(Number(item.pid)), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => {});
     fs.appendFileSync(logPath(key(batchId, accountId)), "\n[dibatalkan dari dashboard]\n");
   }

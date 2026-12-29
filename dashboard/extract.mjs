@@ -80,12 +80,19 @@ export function createExtractor({ ROOT, DATA, readJson, writeJson, runAgy }) {
   const reviews = new Map();
   const isRunning = (job) => (job.auto ? reviews.has(job.id) : alive(job.pid));
 
-  // ---------- saklar review otomatis (data/settings.json, awalnya mati) ----------
-  const settings = () => { try { return { autoReview: readJson("settings.json").autoReview === true }; } catch { return { autoReview: false }; } };
-  function setAutoReview(on) {
-    writeJson("settings.json", { autoReview: on === true });
-    return settings();
+  // ---------- saklar otomatis (data/settings.json, awalnya mati) ----------
+  const settings = () => {
+    let s = {};
+    try { s = readJson("settings.json"); } catch { /* belum ada */ }
+    return { autoReview: s.autoReview === true, autoProduce: s.autoProduce === true };
+  };
+  function setSettings(patch) {
+    const next = settings();
+    for (const k of Object.keys(next)) if (typeof patch[k] === "boolean") next[k] = patch[k];
+    writeJson("settings.json", next);
+    return next;
   }
+  const setAutoReview = (on) => setSettings({ autoReview: on === true });
 
   const alive = (pid) => {
     if (!pid) return false;
@@ -644,5 +651,5 @@ reached_end = true HANYA jika Anda benar-benar sudah sampai ujung daftar (tidak 
     markHandled(jobId, index);
   }
 
-  return { settings, setAutoReview, startJob, startAll, textNeed, startNeeded, continueChain, startIndexJob, acceptIndex, rejectIndex, importLinks, exportIndex, indexSummary, listInbox, acceptItem, rejectItem, cancelJob };
+  return { settings, setSettings, setAutoReview, startJob, startAll, textNeed, startNeeded, continueChain, startIndexJob, acceptIndex, rejectIndex, importLinks, exportIndex, indexSummary, listInbox, acceptItem, rejectItem, cancelJob };
 }

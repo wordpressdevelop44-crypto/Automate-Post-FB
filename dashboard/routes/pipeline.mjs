@@ -11,7 +11,7 @@ export function pipelineRoutes(ctx, { prepare }) {
       if (b.confirm !== true) return confirmRequired(res);
       return send(res, 200, prepare.prepareRun({ hash: String(b.hash) }));
     }
-    if (p === "/api/prepare/stop" && post) { prepare.setQueue(false, "dihentikan pengguna"); return send(res, 200, { ok: true }); }
+    if (p === "/api/prepare/stop" && post) { prepare.setQueue(false, "dihentikan pengguna"); extractor.setSettings({ autoProduce: false }); return send(res, 200, { ok: true }); }
     if (p === "/api/inbox" && get) return send(res, 200, extractor.listInbox());
     if (p === "/api/extract/start" && post) {
       const { accountId, count } = await readBody(req);
@@ -29,8 +29,7 @@ export function pipelineRoutes(ctx, { prepare }) {
     }
     if (p === "/api/settings" && get) return send(res, 200, extractor.settings());
     if (p === "/api/settings" && post) {
-      const { autoReview } = await readBody(req);
-      return send(res, 200, extractor.setAutoReview(autoReview === true));
+      return send(res, 200, extractor.setSettings((await readBody(req)) || {}));
     }
     // Daftar reel: kumpulkan (login), tempel/impor manual, ekspor ke mesin lain.
     if (p === "/api/index" && get) return send(res, 200, extractor.indexSummary());

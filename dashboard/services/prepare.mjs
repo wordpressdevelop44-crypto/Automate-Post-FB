@@ -22,6 +22,13 @@ export function createPrepareService(ctx, batchSvc) {
     return readJson("batches.json").flatMap((b) => b.items.filter((i) => i.status === "ready" && act.has(i.account_id) && reels[i.reel_id]?.verified).map((i) => ({ batchId: b.id, accountId: i.account_id })));
   };
 
+  /** Teks yang tidak boleh dipakai lagi: sudah ada di batch, terjadwal, atau diposting. */
+  function usedTexts(batches) {
+    const used = new Set(batches.flatMap((b) => b.items.map((i) => i.reel_id).filter(Boolean)));
+    for (const [id, st] of Object.entries(readJson("state.json"))) if (["scheduled", "posted"].includes(st.status)) used.add(id);
+    return used;
+  }
+
   /** Pasangkan teks terverifikasi yang belum terpakai ke item "waiting_text". `apply` menulis ke batches. */
   function fillWaiting(batches, reels, used, apply) {
     const act = activeAccounts();
@@ -40,7 +47,7 @@ export function createPrepareService(ctx, batchSvc) {
   function preparePlan() {
     const act = activeAccounts(), nAct = act.length;
     const batches = readJson("batches.json"), reels = readJson("reels.json");
-    const used = new Set(batches.flatMap((b) => b.items.map((i) => i.reel_id).filter(Boolean)));
+    const used = usedTexts(batches);
     const fills = fillWaiting(batches, reels, used, false);
     const remaining = Object.fromEntries(act.map((a) => [a.id, reels.filter((r) => r.account === a.id && r.verified && !used.has(r.id)).length]));
     const wanted = Math.max(0, ...Object.values(remaining));
@@ -58,7 +65,7 @@ export function createPrepareService(ctx, batchSvc) {
     if (cur.hash !== plan.hash) throw new Error("Rencana berubah sejak Anda tinjau. Tinjau ulang.");
     const act = activeAccounts();
     const batches = readJson("batches.json"), reels = readJson("reels.json");
-    const used = new Set(batches.flatMap((b) => b.items.map((i) => i.reel_id).filter(Boolean)));
+    const used = usedTexts(batches);
     const filled = fillWaiting(batches, reels, used, true);
     if (filled) writeJson("batches.json", batches);
     let created = 0, note = "";
@@ -73,20 +80,54 @@ export function createPrepareService(ctx, batchSvc) {
     return { filled, created, queued, note };
   }
 
-  /** Antrean render berurutan: satu render pada satu waktu, hanya item "ready". Item gagal tidak diulang otomatis. */
-  function startQueueTimer() {
-    return setInterval(() => {
-      if (!queueOn) return;
-      try {
-        const batches = readJson("batches.json");
-        if (renderer.reconcile(batches)) writeJson("batches.json", batches);
-        if (batches.some((b) => b.items.some((i) => i.status === "rendering"))) return;
-        const next = readyItems()[0];
-        if (!next) { setQueue(false, "antrean kosong"); return; }
-        renderer.startRender(next.batchId, next.accountId);
-      } catch (e) { console.error("antrean render:", e.message); setQueue(false, e.message); }
-    }, 4000);
+  // ---------- produksi otomatis: batch dan render tanpa klik ----------
+  const autoOn = () => { try { return readJson("settings.json").autoProduce === true; } catch { return false; } };
+  let lastPlan = "";
+  function autoProduce() {
+    const batches = readJson("batches.json");
+    let changed = renderer.reconcile(batches);
+    // Render yang gagal diulang satu kali.
+    for (const b of batches) for (const i of b.items) {
+      if (i.status !== "failed" || i.retried || i.cancelled) continue;
+      Object.assign(i, { status: "ready", retried: true });
+      delete i.error;
+      changed = true;
+    }
+    if (changed) writeJson("batches.json", batches);
+    const plan = preparePlan();
+    // Rencana yang sama tidak dicoba ulang terus bila pembuatan batch gagal.
+    if ((plan.fills || plan.newBatches) && plan.hash !== lastPlan) { lastPlan = plan.hash; prepareRun(plan); }
+    else if (readyItems().length) setQueue(true, "produksi otomatis");
   }
 
-  return { preparePlan, prepareRun, readyItems, isQueueOn, setQueue, startQueueTimer };
+  function renderNext() {
+    const batches = readJson("batches.json");
+    if (renderer.reconcile(batches)) writeJson("batches.json", batches);
+    if (batches.some((b) => b.items.some((i) => i.status === "rendering"))) return;
+    const next = readyItems()[0];
+    if (!next) { setQueue(false, "antrean kosong"); return; }
+    try { renderer.startRender(next.batchId, next.accountId); }
+    catch (e) {
+      if (!autoOn()) throw e;
+      // Mode otomatis: tandai item ini gagal supaya antrean tidak macet di item yang sama.
+      const cur = readJson("batches.json");
+      const item = cur.find((b) => b.id === next.batchId)?.items.find((i) => i.account_id === next.accountId);
+      if (item) { Object.assign(item, { status: "failed", error: e.message }); writeJson("batches.json", cur); }
+      fb.audit("render_error", { account: next.accountId, reason: e.message });
+    }
+  }
+
+  function tick() {
+    try {
+      if (autoOn()) autoProduce();
+      if (queueOn) renderNext();
+    } catch (e) { console.error("antrean render:", e.message); setQueue(false, e.message); }
+  }
+
+  /** Antrean render berurutan: satu render pada satu waktu, hanya item "ready". Item gagal tidak diulang otomatis. */
+  function startQueueTimer() {
+    return setInterval(tick, 4000);
+  }
+
+  return { preparePlan, prepareRun, readyItems, isQueueOn, setQueue, startQueueTimer, tick };
 }

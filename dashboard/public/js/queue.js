@@ -12,7 +12,9 @@ function videoActions(b, i, st) {
 }
 function renderQueue() {
   const hasSrc = S.sources.length > 0;
-  let h = `<div class="pagehead"><h2>Antrean batch</h2><p>Satu batch = satu video mentah menjadi 4 video, satu per akun, dengan potongan berbeda.</p></div>
+  let h = `<div class="pagehead"><h2>Antrean batch</h2><p>Satu batch = satu potongan video untuk tiap akun yang ikut jadwal.</p></div>
+    <div class="card"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="autoProduce" ${S.autoProduce ? "checked" : ""}> <b>Buat video otomatis</b></label>
+      <p class="mute small">Begitu teks tersedia, batch dibuat dan video dirender satu per satu tanpa klik. Menghentikan antrean atau menghapus batch mematikan saklar ini. Tidak ada yang dikirim ke Facebook.</p></div>
     <div class="card"><div class="row"><div class="grow"><b>Buat batch baru</b>
       <div class="mute small">Teks terverifikasi yang belum dipakai akan otomatis dipasangkan.</div></div>`;
   if (hasSrc) h += `<select id="newSrc" aria-label="Video mentah">${S.sources.map((s) => `<option value="${s.id}" ${s.capacity.batches ? "" : "disabled"}>${esc(s.name)} (${s.capacity.batches} batch)</option>`).join("")}</select>
@@ -43,6 +45,11 @@ function renderQueue() {
       ${deletable ? `<div class="danger-zone"><button class="btn danger sm" data-del="${b.id}">Hapus batch ini</button></div>` : ""}</details>`;
   }
   $("#queue").innerHTML = h;
+  $("#autoProduce").onchange = async (e) => {
+    const on = e.target.checked;
+    if (on && !(await ask("Nyalakan buat video otomatis?", "Teks terverifikasi yang belum dipakai langsung dibuatkan batch dan dirender.", "Nyalakan"))) { e.target.checked = false; return; }
+    try { await api("POST", "/api/settings", { autoProduce: on }); await load(); } catch (err) { toast(err.message, true); }
+  };
 
   $("#newBatch")?.addEventListener("click", async () => {
     try { await api("POST", "/api/batches", { sourceId: $("#newSrc").value }); await load(); toast("Batch dibuat."); }

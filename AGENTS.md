@@ -40,6 +40,8 @@ Membuat Reels faceless bergaya "Did You Know" dengan Remotion, lalu menjadwalkan
 - Gaya overlay per akun ada di `data/accounts.json` (`style`: `white-box` atau `green-dark`, `bullet`). Gaya akun 4 (`green-dark`) hanya pendekatan dari satu referensi, belum dicocokkan detail.
 - Render hanya untuk item dengan teks `verified: true`. Jangan ubah status render secara manual.
 
+- **Buat video otomatis** (saklar di tab Antrean, `autoProduce` di `data/settings.json`, awalnya mati): dashboard sendiri mengisi teks ke batch, membuat batch, dan merender berurutan; render gagal diulang sekali. Menghentikan antrean atau menghapus batch mematikan saklar. Tidak pernah mengirim ke Facebook. Agent tidak boleh menyalakannya atas inisiatif sendiri.
+
 ## Posting lewat dashboard
 - Semua tahap bisa dikerjakan dari dashboard: ekstrak, render, sambung Page (tab Akun), jadwalkan/posting (Antrean dan tab Jadwal & Posting). Logika Facebook ada di `scripts/lib/publisher.mjs`, dipakai bersama oleh dashboard dan CLI.
 - Klik pemilik di dashboard pada tombol konfirmasi terakhir (setelah layar Tinjau) dianggap perintah pemilik. Agent tidak boleh menekan tombol kirim itu atau memanggil `/api/publish/send` dan `/api/schedule/apply` atas inisiatif sendiri.

@@ -19,6 +19,8 @@ export function libraryRoutes(ctx, { batchSvc, prepare, files }) {
     let m;
     if ((m = p.match(/^\/api\/batches\/([\w]+)$/)) && req.method === "DELETE") {
       batchSvc.deleteBatch(m[1]);
+      // Tanpa ini, produksi otomatis langsung membuat ulang batch yang baru dihapus.
+      ctx.extractor.setSettings({ autoProduce: false });
       return send(res, 200, { ok: true });
     }
     if (p === "/api/accounts/active" && post) {

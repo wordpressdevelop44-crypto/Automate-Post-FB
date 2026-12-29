@@ -29,7 +29,7 @@ export function createBatchService(ctx) {
     const profiles = fb.readProfiles();
     // profile: nama dan foto Page dari Facebook (null bila belum pernah diambil). pic memakai ?v supaya cache browser ikut berganti.
     const profile = (id) => { const p = profiles[id]; return p?.name ? { name: p.name, pic: p.pic ? `/profile/${id}.jpg?v=${Date.parse(p.fetched) || 0}` : null } : null; };
-    return { accounts: accounts.map((a) => ({ ...a, fb: fb.configured(a.id), health: ctx.state.healthCache[a.id] || null, profile: profile(a.id) })), sources, batches, texts };
+    return { autoProduce: ctx.extractor.settings().autoProduce, accounts: accounts.map((a) => ({ ...a, fb: fb.configured(a.id), health: ctx.state.healthCache[a.id] || null, profile: profile(a.id) })), sources, batches, texts };
   }
 
   function createBatch(sourceId) {
@@ -41,6 +41,8 @@ export function createBatchService(ctx) {
     const batches = readJson("batches.json");
     const reels = readJson("reels.json");
     const usedReel = new Set(batches.flatMap((b) => b.items.map((i) => i.reel_id).filter(Boolean)));
+    // Teks yang sudah dijadwalkan/diposting tidak dipakai lagi, walau batch lamanya sudah dihapus.
+    for (const [id, st] of Object.entries(readJson("state.json"))) if (["scheduled", "posted"].includes(st.status)) usedReel.add(id);
 
     const segs = pickSegments(src, accounts.length);
     const takenNow = new Set();
