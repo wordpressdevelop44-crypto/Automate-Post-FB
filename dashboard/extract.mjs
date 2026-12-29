@@ -238,7 +238,7 @@ export function createExtractor({ ROOT, DATA, readJson, writeJson, runAgy }) {
     p.on("error", (e) => fs.appendFileSync(f(id, "log"), `\n[gagal menjalankan agy: ${e.message}]\n`));
     p.on("exit", () => {
       children.delete(p.pid);
-      try { continueChain(id); } catch (e) { fs.appendFileSync(f(id, "log"), `\n[ekstrak semua berhenti: ${e.message}]\n`); }
+      try { saveFinishedIndexes(); continueChain(id); } catch (e) { fs.appendFileSync(f(id, "log"), `\n[ekstrak semua berhenti: ${e.message}]\n`); }
     });
     fs.closeSync(fd);
     if (!p.pid) return false;
@@ -550,7 +550,25 @@ reached_end = true HANYA jika Anda benar-benar sudah sampai ujung daftar (tidak 
     };
   }
 
+  /** Mode otomatis: teks yang kurang langsung diambil begitu daftar reel bertambah. */
+  function extractIfAuto() {
+    if (!settings().autoReview) return;
+    try { startNeeded(); } catch { /* stok cukup, daftar habis, atau ekstraksi sudah berjalan */ }
+  }
+
+  /** Daftar yang selesai dikumpulkan agy langsung disimpan. Hasil yang tidak valid tetap menunggu di Ekstrak Teks. */
+  function saveFinishedIndexes() {
+    let saved = false;
+    for (const job of listJobs()) {
+      if (job.kind !== "index" || job.accepted || !job.pid || alive(job.pid)) continue;
+      if (!fs.existsSync(f(job.id, "result.json"))) continue;
+      try { acceptIndex(job.id); saved = true; } catch { /* hasil rusak */ }
+    }
+    if (saved) extractIfAuto();
+  }
+
   function listInbox() {
+    saveFinishedIndexes();
     const out = [];
     for (const name of fs.readdirSync(INBOX)) {
       const m = name.match(/^(x[a-z0-9]+)\.job\.json$/);
@@ -652,5 +670,5 @@ reached_end = true HANYA jika Anda benar-benar sudah sampai ujung daftar (tidak 
     markHandled(jobId, index);
   }
 
-  return { settings, setSettings, setAutoReview, startJob, startAll, textNeed, startNeeded, continueChain, startIndexJob, acceptIndex, rejectIndex, importLinks, exportIndex, indexSummary, listInbox, acceptItem, rejectItem, cancelJob };
+  return { settings, setSettings, setAutoReview, startJob, startAll, textNeed, startNeeded, continueChain, startIndexJob, acceptIndex, rejectIndex, importLinks, exportIndex, indexSummary, listInbox, extractIfAuto, acceptItem, rejectItem, cancelJob };
 }

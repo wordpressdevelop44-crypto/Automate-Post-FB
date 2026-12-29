@@ -55,7 +55,9 @@ export function pipelineRoutes(ctx, { prepare, auto }) {
     }
     if (p === "/api/index/import" && post) {
       const { accountId, text, order } = await readBody(req);
-      return send(res, 200, extractor.importLinks(String(accountId), String(text ?? ""), order === "newest" ? "newest" : "oldest"));
+      const out = extractor.importLinks(String(accountId), String(text ?? ""), order === "newest" ? "newest" : "oldest");
+      extractor.extractIfAuto();
+      return send(res, 200, out);
     }
     if (p === "/api/index/export" && get) {
       return send(res, 200, { text: extractor.exportIndex(String(url.searchParams.get("accountId") || "")) });

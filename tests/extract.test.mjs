@@ -147,6 +147,17 @@ test("kumpulkan daftar: pakai chrome-fb, hasil divalidasi, digabung saat disimpa
   assert.equal((await d.api("POST", "/api/index/accept", { job: "x../../etc" })).status, 400, "id tugas tidak valid");
 });
 
+test("daftar yang selesai dikumpulkan agy langsung tersimpan", async (t) => {
+  const { ex, box } = localExtractor(t, 1);
+  const { job } = ex.startIndexJob("a4");
+  const jobPath = `inbox/${job.id}.job.json`;
+  box.write(jobPath, { ...box.read(jobPath), pid: 999999999 }); // proses agy sudah selesai
+  box.write(`inbox/${job.id}.result.json`, { reached_end: true, reel_ids: ["5000000000002", "5000000000001"] });
+  ex.listInbox();
+  assert.deepEqual(box.read("reel-index.json").a4.reels, ["5000000000001", "5000000000002"]);
+  assert.equal(box.read(jobPath).accepted, true);
+});
+
 test("kumpulkan daftar tidak menyentuh reels.json dan state.json", async () => {
   const before = JSON.stringify([sb.read("reels.json").filter((r) => r.account === "a4"), Object.keys(sb.read("state.json")).length]);
   const id = (await d.api("POST", "/api/index/start", { accountId: "a4" })).body.job.id;
