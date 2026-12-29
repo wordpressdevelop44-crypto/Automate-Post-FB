@@ -389,7 +389,7 @@ export function createPublisher({ ROOT, graphBase }) {
     return accounts.map((a) => { const out = []; for (const s of slotsFor(accounts, a.id, Date.now() + LEAD_MIN * 60000)) { if (out.length >= days * 2) break; out.push(wibLabel(s.t)); } return { id: a.id, slots: out }; });
   }
   /** Susun jadwal otomatis untuk semua video "rendered" yang belum diposting/dijadwalkan. */
-  function planSchedule() {
+  function planSchedule({ leadMin = LEAD_MIN } = {}) {
     const accounts = readJson("accounts.json"), state = readJson("state.json");
     const reels = Object.fromEntries(readJson("reels.json").map((r) => [r.id, r]));
     const used = usedSlots();
@@ -400,7 +400,7 @@ export function createPublisher({ ROOT, graphBase }) {
         if (!i.reel_id || !i.out_file || !reels[i.reel_id]?.verified || state[i.reel_id]?.status !== "rendered") continue;
         if (!fs.existsSync(path.join(ROOT, i.out_file))) continue;
         let pick = null;
-        for (const s of slotsFor(accounts, i.account_id, Date.now() + LEAD_MIN * 60000)) if (!used[i.account_id].has(s.key)) { pick = s; break; }
+        for (const s of slotsFor(accounts, i.account_id, Date.now() + leadMin * 60000)) if (!used[i.account_id].has(s.key)) { pick = s; break; }
         if (!pick) { problems.push(`${i.account_id}: tidak ada slot kosong dalam ${MAX_DAYS} hari.`); continue; }
         used[i.account_id].add(pick.key);
         try { items.push(planPublish(b.id, i.account_id, { at: pick.t })); }

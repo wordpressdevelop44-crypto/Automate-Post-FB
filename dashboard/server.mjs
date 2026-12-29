@@ -7,6 +7,7 @@ import { send } from "./lib/http.mjs";
 import { createBatchService } from "./services/batches.mjs";
 import { createPrepareService } from "./services/prepare.mjs";
 import { createBackground } from "./services/background.mjs";
+import { createAutoSchedule } from "./services/autoschedule.mjs";
 import { createFiles } from "./services/files.mjs";
 import { libraryRoutes } from "./routes/library.mjs";
 import { facebookRoutes } from "./routes/facebook.mjs";
@@ -17,9 +18,10 @@ const batchSvc = createBatchService(ctx);
 const prepare = createPrepareService(ctx, batchSvc);
 const background = createBackground(ctx);
 const files = createFiles(ctx);
+const autoSchedule = createAutoSchedule(ctx);
 const routes = [
   libraryRoutes(ctx, { batchSvc, prepare, files }),
-  facebookRoutes(ctx, { background }),
+  facebookRoutes(ctx, { background, autoSchedule }),
   pipelineRoutes(ctx, { prepare }),
 ];
 
@@ -46,4 +48,5 @@ const server = http.createServer(async (req, res) => {
 
 prepare.startQueueTimer();
 background.start();
+autoSchedule.start();
 server.listen(ctx.PORT, "127.0.0.1", () => console.log(`Dashboard: http://localhost:${ctx.PORT}`));

@@ -84,7 +84,7 @@ export function createExtractor({ ROOT, DATA, readJson, writeJson, runAgy }) {
   const settings = () => {
     let s = {};
     try { s = readJson("settings.json"); } catch { /* belum ada */ }
-    return { autoReview: s.autoReview === true, autoProduce: s.autoProduce === true };
+    return { autoReview: s.autoReview === true, autoProduce: s.autoProduce === true, autoSchedule: s.autoSchedule === true };
   };
   function setSettings(patch) {
     const next = settings();

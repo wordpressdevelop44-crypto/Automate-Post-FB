@@ -29,7 +29,7 @@ export function createBatchService(ctx) {
     const profiles = fb.readProfiles();
     // profile: nama dan foto Page dari Facebook (null bila belum pernah diambil). pic memakai ?v supaya cache browser ikut berganti.
     const profile = (id) => { const p = profiles[id]; return p?.name ? { name: p.name, pic: p.pic ? `/profile/${id}.jpg?v=${Date.parse(p.fetched) || 0}` : null } : null; };
-    return { autoProduce: ctx.extractor.settings().autoProduce, accounts: accounts.map((a) => ({ ...a, fb: fb.configured(a.id), health: ctx.state.healthCache[a.id] || null, profile: profile(a.id) })), sources, batches, texts };
+    return { autoProduce: ctx.extractor.settings().autoProduce, autoSchedule: ctx.extractor.settings().autoSchedule, accounts: accounts.map((a) => ({ ...a, fb: fb.configured(a.id), health: ctx.state.healthCache[a.id] || null, profile: profile(a.id) })), sources, batches, texts };
   }
 
   function createBatch(sourceId) {

@@ -6,7 +6,7 @@ async function planAuto() {
 // ---------- Log kejadian ----------
 let EV = { events: [], interrupted: [] };
 async function loadEvents() { try { EV = await api("GET", "/api/events?limit=40"); } catch { /* abaikan */ } }
-const EVT = { publish: "Kirim ke Facebook", cancel: "Batal jadwal", sync: "Sinkron status", credentials_saved: "Simpan kredensial", account_active: "Ikut jadwal", queue_start: "Antrean render mulai", queue_stop: "Antrean render berhenti", prepare: "Siapkan minggu ini", publish_begin: "Mulai kirim" };
+const EVT = { publish: "Kirim ke Facebook", cancel: "Batal jadwal", sync: "Sinkron status", credentials_saved: "Simpan kredensial", account_active: "Ikut jadwal", queue_start: "Antrean render mulai", queue_stop: "Antrean render berhenti", prepare: "Siapkan minggu ini", publish_begin: "Mulai kirim", auto_stop: "Jadwal otomatis berhenti", render_error: "Render gagal" };
 function eventsCard() {
   const rows = EV.events.filter((e) => e.type !== "publish_begin");
   if (!rows.length) return "";
@@ -17,6 +17,11 @@ function eventsCard() {
     <table class="list" style="margin-top:8px"><tr><th>Waktu</th><th>Kejadian</th><th>Rincian</th><th>Hasil</th></tr>
     ${rows.map((e) => `<tr><td class="small">${esc(new Date(e.t).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))}</td><td>${esc(EVT[e.type] || e.type)}</td><td class="small">${esc(note(e))}${e.error ? `<div class="errtxt">${esc(e.error)}</div>` : ""}</td>
       <td>${e.ok === false ? '<span class="badge bad"><span aria-hidden="true">✕</span>Gagal</span>' : '<span class="badge ok"><span aria-hidden="true">✓</span>OK</span>'}</td></tr>`).join("")}</table></details>`;
+}
+// Alasan jadwal otomatis terakhir berhenti, selama saklarnya masih mati.
+function autoStopNote() {
+  const last = S.autoSchedule ? null : EV.events.find((e) => e.type === "auto_stop");
+  return last ? `<div class="alert warn">Berhenti sendiri ${esc(new Date(last.t).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))}: ${esc(last.error)}</div>` : "";
 }
 function renderPosts() {
   const rows = S.texts.filter((t) => ["scheduled", "posted"].includes(t.status))
@@ -42,7 +47,10 @@ function renderPosts() {
       <div class="mute small">${ready ? `${ready} video siap dijadwalkan. Dashboard memilih slot kosong berikutnya tiap akun, Anda tinjau dulu sebelum dikirim.` : "Belum ada video siap dijadwalkan. Render video dulu di Antrean."}</div></div>
       <button class="btn ${ready ? "primary" : "secondary"}" id="autoPlan" ${ready ? "" : "disabled"}>Susun jadwal otomatis</button></div></div>`;
   }
-  $("#posts").innerHTML = `<div class="pagehead"><h2>Jadwal &amp; Posting</h2><p>Jadwalkan video yang sudah dirender ke Page Facebook, dan lihat riwayatnya.</p></div>${auto}
+  $("#posts").innerHTML = `<div class="pagehead"><h2>Jadwal &amp; Posting</h2><p>Jadwalkan video yang sudah dirender ke Page Facebook, dan lihat riwayatnya.</p></div>
+    <div class="card"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="autoSchedule" ${S.autoSchedule ? "checked" : ""}> <b>Jadwalkan otomatis</b></label>
+      <p class="mute small">Video yang selesai dirender langsung diunggah dan dijadwalkan ke slot kosong, paling cepat 3 jam ke depan, tanpa Anda tinjau. Video yang pernah Anda batalkan tidak dikirim lagi. Bila ada kegagalan, saklar mati sendiri.</p>
+      ${autoStopNote()}</div>${auto}
     <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Riwayat</h2><button class="btn secondary sm" id="syncFb">Sinkronkan dengan Facebook</button></div><p class="mute small" style="margin-top:4px">Status diperiksa otomatis tiap 10 menit: video yang sudah tayang jadi “Diposting”, yang dihapus di Facebook kembali “Siap dijadwalkan”.</p>${rows.length ? `<table class="list"><tr><th>Akun</th><th>Teks</th><th>Status</th><th>Tayang</th><th></th></tr>
       ${rows.map((t) => `<tr><td><div class="acc-chip">${avatar(t.account)} ${esc(accName(t.account))}</div></td>
         <td><div class="txt-title">${esc(t.title)}</div><div class="txt-first small">${esc(t.first)}</div></td>
@@ -52,6 +60,17 @@ function renderPosts() {
       </table>` : `<div class="empty"><div class="big">📅</div><h3>Belum ada yang dijadwalkan atau diposting</h3>
         <p>Video berstatus “Siap dijadwalkan” akan muncul di sini setelah dikirim.</p><button class="btn secondary" data-goto="queue">Lihat antrean</button></div>`}</div>`;
   $("#posts").insertAdjacentHTML("beforeend", eventsCard());
+  $("#autoSchedule").onchange = async (e) => {
+    const on = e.target.checked;
+    try {
+      if (on) {
+        const { items } = await api("GET", "/api/schedule/auto-preview");
+        const now = items.length ? `Sekarang ${items.length} video akan langsung dikirim:\n${items.slice(0, 8).map((p) => `${accName(p.accountId)}: ${p.atLabel}`).join("\n")}${items.length > 8 ? "\n…" : ""}` : "Belum ada video siap dikirim sekarang.";
+        if (!(await ask("Nyalakan jadwal otomatis?", `Video akan diposting ke Page Facebook tanpa Anda tinjau.\n\n${now}`, "Nyalakan"))) { e.target.checked = false; return; }
+      }
+      await api("POST", "/api/settings", { autoSchedule: on }); await load();
+    } catch (err) { e.target.checked = !on; toast(err.message, true); }
+  };
   document.querySelectorAll("[data-cancelsched]").forEach((b) => (b.onclick = () => cancelSchedule(b.dataset.cancelsched)));
   $("#autoPlan")?.addEventListener("click", planAuto);
   $("#autoClose")?.addEventListener("click", () => { AUTO = null; autoRes = null; renderPosts(); });

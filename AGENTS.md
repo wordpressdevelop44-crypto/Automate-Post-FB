@@ -47,6 +47,8 @@ Membuat Reels faceless bergaya "Did You Know" dengan Remotion, lalu menjadwalkan
 - Klik pemilik di dashboard pada tombol konfirmasi terakhir (setelah layar Tinjau) dianggap perintah pemilik. Agent tidak boleh menekan tombol kirim itu atau memanggil `/api/publish/send` dan `/api/schedule/apply` atas inisiatif sendiri.
 - Server menolak pengiriman bila hash rencana berbeda dari yang ditinjau, tanpa `confirm:true`, atau bila ada pengiriman lain berjalan. Token Page ditulis ke `.env` dan tidak pernah dikirim balik ke browser.
 
+- **Jadwalkan otomatis** (saklar di tab Jadwal & Posting, `autoSchedule`, awalnya mati; `dashboard/services/autoschedule.mjs`): selama menyala, saklar itu adalah perintah posting dari pemilik. Video dijadwalkan paling cepat 3 jam ke depan; yang pernah dibatalkan/dihapus tidak dikirim lagi; kegagalan apa pun mematikan saklar tanpa percobaan ulang. Agent tidak boleh menyalakan saklar ini atau mengirim `autoSchedule` ke `/api/settings`.
+
 ## Kalender mingguan
 - Tab Kalender memetakan 7 hari ke depan: 2 slot per akun per hari (pagi 03–05, malam 20–22 WIB), tiap slot diberi tahap (butuh teks, cek teks, perlu batch, perlu render, siap jadwal, terjadwal) dan daftar pekerjaan yang kurang.
 - Akun yang ikut dihitung diatur lewat `active` di `data/accounts.json` (checkbox di tab Akun). Fase uji: hanya a1 dan a4 aktif. Menyalakan a2/a3 tidak mengubah menit slot akun lain.

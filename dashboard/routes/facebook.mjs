@@ -1,7 +1,7 @@
 // Rute Facebook: koneksi, kredensial, rencana/kirim, batal jadwal, jadwal otomatis, sinkron, token, log.
 import { send, readBody, confirmRequired } from "../lib/http.mjs";
 
-export function facebookRoutes(ctx, { background }) {
+export function facebookRoutes(ctx, { background, autoSchedule }) {
   const { readJson, fb, state } = ctx;
   const BUSY = "Masih ada pengiriman ke Facebook yang berjalan. Tunggu selesai dulu.";
   const STALE = "Rencana berubah sejak Anda tinjau. Tinjau ulang.";
@@ -72,6 +72,7 @@ export function facebookRoutes(ctx, { background }) {
       } finally { state.sending = false; }
       return send(res, 200, { results });
     }
+    if (p === "/api/schedule/auto-preview" && get) return send(res, 200, { items: autoSchedule.plan().map((x) => ({ accountId: x.accountId, atLabel: x.atLabel })) });
     if (p === "/api/sync" && post) return send(res, 200, await background.runSync());
     if (p === "/api/events" && get) return send(res, 200, { events: fb.readEvents(Number(url.searchParams.get("limit")) || 100), interrupted: fb.interruptedPublishes() });
     if (p === "/api/events/ack" && post) {
