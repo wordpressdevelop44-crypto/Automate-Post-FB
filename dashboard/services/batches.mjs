@@ -4,7 +4,26 @@ import { capacity, pickSegments } from "../allocator.mjs";
 export function createBatchService(ctx) {
   const { readJson, writeJson, renderer, fb, activeAccounts } = ctx;
 
+  /** Slot kosong milik akun yang tidak aktif dilepas, potongan videonya bisa dipakai akun aktif. */
+  function releaseInactive() {
+    const active = new Set(activeAccounts().map((a) => a.id));
+    if (!active.size) return;
+    const batches = readJson("batches.json");
+    const freed = new Set();
+    for (const b of batches) b.items = b.items.filter((i) => {
+      if (active.has(i.account_id) || i.status !== "waiting_text" || i.reel_id) return true;
+      freed.add(`${b.id}|${i.account_id}`);
+      return false;
+    });
+    if (!freed.size) return;
+    const sources = readJson("sources.json");
+    for (const s of sources) s.used = (s.used || []).filter((u) => !freed.has(`${u.batch_id}|${u.account_id}`));
+    writeJson("sources.json", sources);
+    writeJson("batches.json", batches.filter((b) => b.items.length));
+  }
+
   function view() {
+    releaseInactive();
     const nAct = Math.max(1, activeAccounts().length);
     const sources = readJson("sources.json").map((s) => ({ ...s, capacity: capacity(s, nAct) }));
     const batches = readJson("batches.json");

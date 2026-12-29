@@ -13,9 +13,9 @@ function renderOverview() {
   const waitingFor = (hasRef) => items.filter((x) => x.st.k === "waiting_text" && !!acc(x.i.account_id)?.reference_url === hasRef);
   const w1 = waitingFor(true), w0 = waitingFor(false);
   if (w1.length) todos.push({ ic: "!", t: `${w1.length} slot video menunggu teks`, d: `Akun: ${[...new Set(w1.map((x) => accName(x.i.account_id)))].join(", ")}. Ekstrak teks dari reel referensinya, lalu cek dan simpan.`, go: "extract", btn: "Ekstrak teks" });
-  const noRef = S.accounts.filter((a) => !a.reference_url);
+  const noRef = S.accounts.filter((a) => a.active !== false && !a.reference_url);
   if (noRef.length) todos.push({ ic: "🔗", t: `${noRef.map((a) => esc(nameOf(a))).join(" dan ")} belum punya link referensi`, d: `${w0.length ? w0.length + " slot video menunggu teks dari akun ini. " : ""}Tanpa link referensi yang benar, teksnya tidak bisa diekstrak. Kirim link reel/halaman referensinya ke asisten.`, go: "accounts", btn: "Lihat akun" });
-  const noFb = S.accounts.filter((a) => !a.fb && a.reference_url);
+  const noFb = S.accounts.filter((a) => a.active !== false && !a.fb && a.reference_url);
   if (noFb.length) todos.push({ ic: "⚙", t: `${noFb.length} akun belum tersambung ke Facebook`, d: `${noFb.map((a) => esc(nameOf(a))).join(", ")}. Isi Page ID dan token di tab Akun.`, go: "accounts", btn: "Sambungkan Page" });
   if (S.sources.length === 0) todos.push({ ic: "⇪", t: "Belum ada video mentah", d: "Unggah video latar dulu untuk membuat batch.", go: "sources", btn: "Unggah video" });
   else if (S.accounts.some((a) => a.texts_available > 0) && S.sources.some((s) => s.capacity.batches > 0) && !n("ready"))
