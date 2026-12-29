@@ -4,7 +4,12 @@ export function createBackground(ctx) {
   async function runSync() {
     if (state.sending || state.syncing) return { skipped: true, results: [] };
     state.syncing = true;
-    try { return { skipped: false, results: await fb.syncStatuses() }; }
+    try {
+      const results = await fb.syncStatuses();
+      // Satu galat per akun, ditampilkan di Ringkasan.
+      state.syncErrors = [...new Map(results.filter((r) => r.result === "error").map((r) => [r.accountId, r])).values()];
+      return { skipped: false, results };
+    }
     finally { state.syncing = false; }
   }
   async function refreshHealth() {

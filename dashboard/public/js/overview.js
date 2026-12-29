@@ -8,7 +8,7 @@ function renderOverview() {
   if (n("ready")) todos.push({ ic: "●", t: `${n("ready")} video siap dirender`, d: "Teks sudah terverifikasi dan potongan video sudah dialokasikan.", go: "queue", btn: "Render sekarang" });
   if (n("rendered")) todos.push({ ic: "◷", t: `${n("rendered")} video siap dijadwalkan`, d: "Jadwalkan satu per satu dari Antrean, atau susun jadwal otomatis untuk semuanya di tab Jadwal & Posting.", go: "posts", btn: "Jadwalkan video" });
   for (const a of S.accounts) if (a.health && ["warn", "bad"].includes(a.health.level))
-    todos.unshift({ ic: a.health.level === "bad" ? "✕" : "!", t: `Token Facebook ${nameOf(a)}: ${a.health.level === "bad" ? "perlu diganti" : "segera habis"}`, d: a.health.message, go: "accounts", btn: "Buka Akun" });
+    todos.unshift({ ic: a.health.level === "bad" ? "✕" : "!", t: `Token Facebook ${nameOf(a)}: ${a.health.level === "bad" ? "perlu diganti" : "perlu dicek"}`, d: a.health.message, go: "accounts", btn: "Buka Akun" });
   for (const e of EV.interrupted || []) todos.unshift({ ic: "✕", t: `Pengiriman terputus: ${accName(e.account)}`, d: "Server berhenti saat mengunggah. Video mungkin sudah ada di Facebook tetapi belum terbit. Cek Page Facebook sebelum mengirim ulang.", go: "posts", btn: "Lihat log", ack: e.reelId });
   const waitingFor = (hasRef) => items.filter((x) => x.st.k === "waiting_text" && !!acc(x.i.account_id)?.reference_url === hasRef);
   const w1 = waitingFor(true), w0 = waitingFor(false);
@@ -30,6 +30,7 @@ function renderOverview() {
 
   $("#overview").innerHTML = `
     <div class="pagehead"><h2>Ringkasan</h2><p>Satu pandangan untuk tahu apa yang perlu Anda lakukan sekarang.</p></div>
+    ${autoCardHtml()}
     <div class="card"><h2>Langkah berikutnya</h2>
       ${todos.length ? todos.map((t, k) => `<div class="todo"><span class="ic" aria-hidden="true">${t.ic}</span>
         <div class="grow"><b>${t.t}</b><div class="mute small">${t.d}</div></div>
@@ -44,3 +45,49 @@ function renderOverview() {
       </table></div>`;
 }
 
+
+// ---------- Saklar utama Otomatis ----------
+let AUTOINFO = null;
+const autoAny = () => AUTOINFO && (AUTOINFO.autoReview || AUTOINFO.autoProduce || AUTOINFO.autoSchedule);
+function autoCardHtml() {
+  if (!AUTOINFO) return "";
+  const on = [AUTOINFO.autoReview, AUTOINFO.autoProduce, AUTOINFO.autoSchedule].filter(Boolean).length;
+  const items = allItems(), n = (...k) => items.filter((x) => k.includes(x.st.k)).length;
+  const steps = [
+    ["Teks", AUTOINFO.extracting ? "sedang diekstrak" : `${AUTOINFO.needText} masih kurang`],
+    ["Render", `${n("rendering")} berjalan · ${n("ready")} antre · ${n("failed")} gagal`],
+    ["Jadwal", `${AUTOINFO.sending ? "sedang mengunggah · " : ""}${n("rendered")} menunggu`],
+    ["Facebook", `${S.texts.filter((t) => t.status === "scheduled").length} terjadwal · ${S.texts.filter((t) => t.status === "posted").length} diposting`],
+  ];
+  const badgeHtml = on === 3 ? `<span class="badge ok"><span aria-hidden="true">✓</span>Menyala</span>` : on ? `<span class="badge warn"><span aria-hidden="true">!</span>Sebagian (${on} dari 3)</span>` : `<span class="badge idle"><span aria-hidden="true">–</span>Mati</span>`;
+  return `<div class="card"><div class="row" style="justify-content:space-between"><div class="row"><h2 style="margin:0">Otomatis</h2>${badgeHtml}</div>
+      <div class="row">${on < 3 ? `<button class="btn primary" id="autoOn">Nyalakan</button>` : ""}${on || AUTOINFO.extracting || n("rendering") ? `<button class="btn danger" id="autoOff">Berhenti</button>` : ""}</div></div>
+    <p class="mute small">Unggah video mentah, lalu teks, render, dan jadwal posting berjalan sendiri.</p>
+    <table class="list">${steps.map(([a, b]) => `<tr><td><b>${a}</b></td><td>${b}</td></tr>`).join("")}</table>
+    ${AUTOINFO.warnings.map((w) => `<div class="alert warn"><b>${esc(w.title)}</b><div class="small">${esc(w.text)}</div><button class="btn link sm" data-goto="${w.go}">Buka</button></div>`).join("")}</div>`;
+}
+async function loadAuto() {
+  try {
+    const before = JSON.stringify(AUTOINFO);
+    AUTOINFO = await api("GET", "/api/auto");
+    // Saat otomatis menyala, server mengubah data sendiri: muat ulang angka di halaman.
+    if (!$("#overview").classList.contains("hide") && (autoAny() || before !== JSON.stringify(AUTOINFO))) await refreshQueue();
+  } catch (e) { /* abaikan saat server berhenti */ }
+}
+document.addEventListener("click", async (e) => {
+  const id = e.target.closest("#autoOn, #autoOff")?.id;
+  if (!id) return;
+  try {
+    if (id === "autoOff") {
+      await api("POST", "/api/auto", { on: false });
+      toast("Otomatis dihentikan. Unggahan yang sedang berjalan ke Facebook diselesaikan dulu.");
+    } else {
+      const { items } = await api("GET", "/api/schedule/auto-preview");
+      const now = items.length ? `Sekarang ${items.length} video akan langsung dikirim:\n${items.slice(0, 8).map((p) => `${accName(p.accountId)}: ${p.atLabel}`).join("\n")}${items.length > 8 ? "\n…" : ""}` : "Belum ada video siap dikirim sekarang.";
+      if (!(await ask("Nyalakan mode Otomatis?", `Teks diekstrak, video dirender, lalu diposting terjadwal ke Page Facebook tanpa Anda tinjau.\n\n${now}`, "Nyalakan"))) return;
+      const r = await api("POST", "/api/auto", { on: true, confirm: true });
+      toast(`Otomatis menyala. ${r.extraction}`);
+    }
+    await loadAuto(); await load();
+  } catch (err) { toast(err.message, true); }
+});

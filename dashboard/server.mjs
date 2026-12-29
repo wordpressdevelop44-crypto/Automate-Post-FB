@@ -8,6 +8,7 @@ import { createBatchService } from "./services/batches.mjs";
 import { createPrepareService } from "./services/prepare.mjs";
 import { createBackground } from "./services/background.mjs";
 import { createAutoSchedule } from "./services/autoschedule.mjs";
+import { createAuto } from "./services/auto.mjs";
 import { createFiles } from "./services/files.mjs";
 import { libraryRoutes } from "./routes/library.mjs";
 import { facebookRoutes } from "./routes/facebook.mjs";
@@ -16,13 +17,14 @@ import { pipelineRoutes } from "./routes/pipeline.mjs";
 const ctx = createContext(path.dirname(fileURLToPath(import.meta.url)));
 const batchSvc = createBatchService(ctx);
 const prepare = createPrepareService(ctx, batchSvc);
+const auto = createAuto(ctx, { prepare });
 const background = createBackground(ctx);
 const files = createFiles(ctx);
 const autoSchedule = createAutoSchedule(ctx);
 const routes = [
   libraryRoutes(ctx, { batchSvc, prepare, files }),
   facebookRoutes(ctx, { background, autoSchedule }),
-  pipelineRoutes(ctx, { prepare }),
+  pipelineRoutes(ctx, { prepare, auto }),
 ];
 
 const server = http.createServer(async (req, res) => {

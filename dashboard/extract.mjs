@@ -348,6 +348,7 @@ Jangan memakai kata verified di hasilnya. Pengecekan akhir dilakukan pemilik lew
     const latest = readFile(f(id, "job.json"));
     latest.summary = `${passed} lolos, ${failures.length} dilewati${failures.length ? ` (${failures.join("; ")})` : ""}.${error ? ` ${error}` : ""}`;
     if (state.cancelled || error) latest.chain = false;
+    if (error && !state.cancelled) latest.problem = error;
     fs.writeFileSync(f(id, "job.json"), JSON.stringify(latest, null, 2) + "\n");
     continueChain(id);
   }
@@ -590,7 +591,7 @@ reached_end = true HANYA jika Anda benar-benar sudah sampai ujung daftar (tidak 
         }
       }
       out.push({
-        job: { id: job.id, kind, account_id: job.account_id, count: job.count, created: job.created, chain: job.chain === true, chain_note: job.chain_note || "", auto: job.auto === true, summary: job.summary || "" },
+        job: { id: job.id, kind, account_id: job.account_id, count: job.count, created: job.created, chain: job.chain === true, chain_note: job.chain_note || "", auto: job.auto === true, summary: job.summary || "", problem: job.problem || "" },
         status, error, items, index,
         log: status === "running" || status === "failed" ? tailLog(job.id) : "",
       });

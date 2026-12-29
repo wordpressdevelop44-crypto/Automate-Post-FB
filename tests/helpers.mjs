@@ -64,7 +64,7 @@ export function makeSandbox() {
 
 /** Server Graph tiruan. `mode`: "scheduled" | "published" | "gone" untuk GET status video. */
 export async function startGraph() {
-  const g = { calls: [], mode: "scheduled", failFinish: false, url: "", debugStatus: 0, debug: { is_valid: true, type: "PAGE", expires_at: 0, data_access_expires_at: 0, scopes: ["pages_manage_posts", "pages_show_list"] } };
+  const g = { calls: [], mode: "scheduled", failFinish: false, url: "", debugStatus: 0, debug: { is_valid: true, type: "PAGE", expires_at: 0, data_access_expires_at: 0, scopes: ["pages_manage_posts", "pages_read_engagement", "pages_show_list"] } };
   const server = http.createServer((req, res) => {
     const chunks = [];
     req.on("data", (c) => chunks.push(c));

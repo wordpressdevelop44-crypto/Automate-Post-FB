@@ -295,6 +295,7 @@ export function createPublisher({ ROOT, graphBase }) {
     if (!out.valid) { out.level = "bad"; out.message = "Token tidak valid lagi. Buat token baru lalu simpan di tab Akun."; }
     else if (!out.canPost) { out.level = "bad"; out.message = "Token tidak punya izin pages_manage_posts, jadi tidak bisa memposting."; }
     else if (minLeft !== null && minLeft < 3) { out.level = "bad"; out.message = `Token habis dalam ${Math.max(minLeft, 0)} hari. Buat token baru sekarang.`; }
+    else if (!(d.scopes || []).includes("pages_read_engagement")) { out.level = "warn"; out.message = "Token tidak punya izin pages_read_engagement, jadi status tayang tidak bisa dipantau."; }
     else if (minLeft !== null && minLeft < 14) { out.level = "warn"; out.message = `Token habis dalam ${minLeft} hari. Siapkan token baru.`; }
     else { out.level = "ok"; out.message = minLeft === null ? "Token valid, tanpa tanggal kedaluwarsa." : out.daysLeft === null ? `Token valid dan tidak kedaluwarsa. Akses data sisa ${minLeft} hari (diperpanjang saat token dipakai).` : `Token valid, sisa ${minLeft} hari.`; }
     return out;

@@ -33,3 +33,5 @@ showTab(location.hash.slice(1), true);
 window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
 load().then(() => { playEnter(document.querySelector("main section:not(.hide)")); loadInbox(); });
 setInterval(loadInbox, 5000);
+loadAuto();
+setInterval(loadAuto, 5000);

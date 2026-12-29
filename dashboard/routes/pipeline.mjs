@@ -1,10 +1,17 @@
 // Rute produksi: ekstrak teks, render, hasil render, dan "siapkan minggu ini".
 import { send, readBody, confirmRequired } from "../lib/http.mjs";
 
-export function pipelineRoutes(ctx, { prepare }) {
+export function pipelineRoutes(ctx, { prepare, auto }) {
   const { extractor, renderer } = ctx;
   return async function handle(req, res, url) {
     const p = url.pathname, get = req.method === "GET", post = req.method === "POST";
+    if (p === "/api/auto" && get) return send(res, 200, auto.status());
+    if (p === "/api/auto" && post) {
+      const b = await readBody(req);
+      if (b.on !== true) { auto.stop(); return send(res, 200, { ok: true }); }
+      if (b.confirm !== true) return confirmRequired(res);
+      return send(res, 200, auto.start());
+    }
     if (p === "/api/prepare/plan" && get) return send(res, 200, prepare.preparePlan());
     if (p === "/api/prepare/run" && post) {
       const b = await readBody(req);
