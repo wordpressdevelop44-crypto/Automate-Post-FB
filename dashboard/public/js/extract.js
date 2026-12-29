@@ -1,9 +1,11 @@
 // ---------- Ekstrak teks (agy) ----------
-let INBOX = [], inboxKey = "", INDEXSUM = [], IDXMSG = "", EXMSG = "";
+let AUTOREVIEW = false, INBOX = [], inboxKey = "", INDEXSUM = [], IDXMSG = "", EXMSG = "";
 async function loadInbox() {
   try {
-    [INBOX, INDEXSUM] = await Promise.all([api("GET", "/api/inbox"), api("GET", "/api/index")]);
-    const key = JSON.stringify([INBOX.map((j) => [j.job.id, j.status, j.log.length, j.items.map((i) => i.index), j.index?.accepted]), INDEXSUM]);
+    let cfg;
+    [INBOX, INDEXSUM, cfg] = await Promise.all([api("GET", "/api/inbox"), api("GET", "/api/index"), api("GET", "/api/settings")]);
+    AUTOREVIEW = cfg.autoReview;
+    const key = JSON.stringify([INBOX.map((j) => [j.job.id, j.status, j.log.length, j.items.map((i) => i.index), j.index?.accepted]), INDEXSUM, AUTOREVIEW]);
     if (key !== inboxKey) { inboxKey = key; renderExtract(); }
   } catch (e) { /* abaikan saat server berhenti */ }
 }
@@ -55,6 +57,8 @@ function renderExtract() {
       <label>Akun <select id="exAcc">${usable.map((a) => `<option value="${a.id}" ${a.id === prevAcc ? "selected" : ""}>${esc(nameOf(a))} · ${esc(a.reference_page || "referensi")}</option>`).join("")}</select></label>
     </div>
     <div id="idxbox" style="margin-top:12px"></div></div>
+    <div class="card"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="autoReview" ${AUTOREVIEW ? "checked" : ""}> <b>Review otomatis</b></label>
+      <p class="mute small">Tiap reel difoto, dibaca dua kali oleh model berbeda, lalu dibandingkan. Yang cocok langsung tersimpan sebagai terverifikasi tanpa Anda cek. Yang gagal setelah 3 kali pengambilan dilewati.</p></div>
     <div class="card"><div class="row">
       <label>Jumlah video <input id="exCount" type="number" min="1" max="10" value="3" style="width:70px"></label>
       <button class="btn primary" id="exStart" ${usable.length ? "" : "disabled"}>Baca teks dari daftar (tanpa login)</button>
@@ -71,7 +75,7 @@ function renderExtract() {
   if (hist.length) h += `<details class="card"><summary style="cursor:pointer"><b>Riwayat tugas selesai (${hist.length})</b></summary>
     <table class="list" style="margin-top:10px">${hist.map((j) => { const jb = JOB_BADGE[j.status] || ["idle", "•", j.status]; const done = j.status === "ready" ? ["ok", "✓", "Selesai diproses"] : jb;
       return `<tr><td>${esc(accName(j.job.account_id))} · ${j.job.kind === "index" ? "daftar reel" : j.job.count + " video"}</td><td class="mute small">${new Date(j.job.created).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</td>
-      <td><span class="badge ${done[0]}"><span aria-hidden="true">${done[1]}</span>${done[2]}</span>${j.error ? `<div class="errtxt">${esc(j.error)}</div>` : ""}${j.job.chain_note ? `<div class="mute small">${esc(j.job.chain_note)}</div>` : ""}</td></tr>`; }).join("")}</table></details>`;
+      <td><span class="badge ${done[0]}"><span aria-hidden="true">${done[1]}</span>${done[2]}</span>${j.error ? `<div class="errtxt">${esc(j.error)}</div>` : ""}${j.job.summary ? `<div class="mute small">${esc(j.job.summary)}</div>` : ""}${j.job.chain_note ? `<div class="mute small">${esc(j.job.chain_note)}</div>` : ""}</td></tr>`; }).join("")}</table></details>`;
   for (const j of active) {
     const jb = JOB_BADGE[j.status] || ["idle", "•", j.status];
     const isIdx = j.job.kind === "index";
@@ -80,6 +84,7 @@ function renderExtract() {
       <span class="badge ${jb[0]}"><span aria-hidden="true">${jb[1]}</span>${jb[2]}</span>
       ${j.status === "running" ? `<button class="btn secondary sm" data-cancel="${j.job.id}">Batalkan</button>` : ""}</div>`;
     if (j.job.chain && j.status === "running") h += `<p class="mute small">Ekstrak semua aktif: tugas berikutnya dibuat otomatis setelah ini selesai.</p>`;
+    if (j.job.summary) h += `<p class="mute small">${esc(j.job.summary)}</p>`;
     if (j.job.chain_note) h += `<p class="mute small">${esc(j.job.chain_note)}</p>`;
     if (j.status === "running") h += `<p class="mute small">Biasanya beberapa menit. Anda boleh pindah tab, proses jalan terus.</p>`;
     if (j.status === "waiting") h += `<p class="mute small">Belum ada hasil (tugas lama tanpa proses latar belakang).</p>`;
@@ -118,6 +123,11 @@ function renderExtract() {
     if (!(await ask("Buang hasil daftar ini?", "Daftar tidak disimpan. Anda bisa mengumpulkan ulang nanti.", "Buang hasil"))) return;
     try { await api("POST", "/api/index/reject", { job: b.dataset.idxNo }); inboxKey = ""; await loadInbox(); } catch (e) { toast(e.message, true); }
   }));
+  $("#autoReview").onchange = async (e) => {
+    const on = e.target.checked;
+    if (on && !(await ask("Nyalakan review otomatis?", "Teks yang lolos langsung tersimpan dan siap dipakai, tanpa Anda cek dulu.", "Nyalakan"))) { e.target.checked = false; return; }
+    try { await api("POST", "/api/settings", { autoReview: on }); inboxKey = ""; await load(); await loadInbox(); } catch (err) { toast(err.message, true); }
+  };
   $("#exStart")?.addEventListener("click", async () => {
     EXMSG = ""; $("#exmsg").textContent = "Membuat tugas…";
     try {

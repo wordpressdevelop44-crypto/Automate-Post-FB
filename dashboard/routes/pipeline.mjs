@@ -27,6 +27,11 @@ export function pipelineRoutes(ctx, { prepare }) {
       if (b.confirm !== true) return confirmRequired(res);
       return send(res, 200, extractor.startNeeded());
     }
+    if (p === "/api/settings" && get) return send(res, 200, extractor.settings());
+    if (p === "/api/settings" && post) {
+      const { autoReview } = await readBody(req);
+      return send(res, 200, extractor.setAutoReview(autoReview === true));
+    }
     // Daftar reel: kumpulkan (login), tempel/impor manual, ekspor ke mesin lain.
     if (p === "/api/index" && get) return send(res, 200, extractor.indexSummary());
     if (p === "/api/index/start" && post) {

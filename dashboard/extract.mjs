@@ -10,9 +10,11 @@
 //     acceptItem → teks yang sudah Anda cek disimpan ke data/reels.json (verified: true)
 // Hasil agy tidak pernah dipercaya begitu saja: divalidasi dan dicek manual dulu.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { capacity } from "./allocator.mjs";
+import { reviewReels } from "./review.mjs";
 
 // Model bawaan agy untuk tugas ekstraksi. Daftar model: `agy models`.
 const AGY_MODEL = "gemini-4-neon-medium";
@@ -53,7 +55,7 @@ export function mergeIds(prev, ids, complete) {
   return [...prev, ...ids.filter((x) => !set.has(x))];
 }
 
-export function createExtractor({ ROOT, DATA, readJson, writeJson }) {
+export function createExtractor({ ROOT, DATA, readJson, writeJson, runAgy }) {
   const INBOX = path.join(DATA, "inbox");
   fs.mkdirSync(INBOX, { recursive: true });
   const f = (id, ext) => path.join(INBOX, `${id}.${ext}`);
@@ -72,6 +74,17 @@ export function createExtractor({ ROOT, DATA, readJson, writeJson }) {
   function reelIdFromUrl(url) {
     const m = String(url || "").match(/\/reel\/(\d+)|[?&]v=(\d+)|\/videos\/(\d+)/);
     return m ? m[1] || m[2] || m[3] : null;
+  }
+
+  // Tugas review otomatis yang sedang berjalan di server ini: id -> { cancelled, pid }.
+  const reviews = new Map();
+  const isRunning = (job) => (job.auto ? reviews.has(job.id) : alive(job.pid));
+
+  // ---------- saklar review otomatis (data/settings.json, awalnya mati) ----------
+  const settings = () => { try { return { autoReview: readJson("settings.json").autoReview === true }; } catch { return { autoReview: false }; } };
+  function setAutoReview(on) {
+    writeJson("settings.json", { autoReview: on === true });
+    return settings();
   }
 
   const alive = (pid) => {
@@ -109,7 +122,7 @@ export function createExtractor({ ROOT, DATA, readJson, writeJson }) {
       if ((job.kind || "extract") !== "extract" || job.account_id !== accountId) continue;
       const resFile = f(job.id, "result.json");
       if (!fs.existsSync(resFile)) {
-        if (alive(job.pid)) for (const t of job.targets || []) out.add(t);
+        if (isRunning(job)) for (const t of job.targets || []) out.add(t);
         continue;
       }
       try {
@@ -189,7 +202,7 @@ export function createExtractor({ ROOT, DATA, readJson, writeJson }) {
           `mcp(${other}/*)`,
           // Jangan sentuh Chrome utama pemilik (server chrome-devtools memakai --autoConnect).
           "mcp(chrome-devtools/*)",
-          ...["reels", "state", "accounts", "sources", "batches", "reel-index", "reel-skip"].map((n) => `write_file(${fwd}/data/${n}.json)`),
+          ...["reels", "state", "accounts", "sources", "batches", "reel-index", "reel-skip", "settings"].map((n) => `write_file(${fwd}/data/${n}.json)`),
           // Catatan: wildcard folder pada deny terbukti TIDAK bekerja di agy, jadi hanya file persis yang dilindungi.
           `write_file(${fwd}/AGENTS.md)`,
           `write_file(${fwd}/package.json)`,
@@ -269,9 +282,67 @@ Jangan memakai kata verified di hasilnya. Pengecekan akhir dilakukan pemilik lew
     const job = { id, kind: "extract", account_id: accountId, count: targets.length, targets, created: new Date().toISOString(), handled: [], ...(chain ? { chain: true, ...chain } : {}) };
     fs.writeFileSync(f(id, "prompt.txt"), buildPrompt(job, account, targets));
     fs.writeFileSync(f(id, "job.json"), JSON.stringify(job, null, 2) + "\n");
-    writeSettings(id, BROWSER_ANON);
-    const launched = launch(id, job);
+    let launched;
+    if (settings().autoReview) launched = startReview(job);
+    else {
+      writeSettings(id, BROWSER_ANON);
+      launched = launch(id, job);
+    }
     return { job, launched };
+  }
+
+  // ---------- review otomatis ----------
+  /** Satu sesi agy di folder kerja sementara; selesai saat prosesnya keluar. */
+  function spawnAgy(state, id, { cwd, model, prompt, settings: file }) {
+    return new Promise((resolve) => {
+      const fd = fs.openSync(f(id, "log"), "a");
+      const p = spawn("agy", ["--model", model, "--effort", AGY_EFFORT, "--settings", file, "--print-timeout", "900s", "-p", prompt], { cwd, stdio: ["ignore", fd, fd], windowsHide: true });
+      fs.closeSync(fd);
+      p.on("error", (e) => { fs.appendFileSync(f(id, "log"), `\n[gagal menjalankan agy: ${e.message}]\n`); resolve(); });
+      p.on("exit", () => { children.delete(p.pid); resolve(); });
+      if (p.pid) { children.add(p.pid); state.pid = p.pid; }
+    });
+  }
+
+  function startReview(job) {
+    if (!runAgy && process.env.DASH_NO_LAUNCH) return false;
+    job.auto = true;
+    fs.writeFileSync(f(job.id, "job.json"), JSON.stringify(job, null, 2) + "\n");
+    const state = { cancelled: false, pid: null };
+    reviews.set(job.id, state);
+    runReview(job.id, state)
+      .catch((e) => fs.appendFileSync(f(job.id, "log"), `\n[review gagal: ${e.message}]\n`))
+      .finally(() => reviews.delete(job.id));
+    return true;
+  }
+
+  async function runReview(id, state) {
+    const job = readFile(f(id, "job.json"));
+    const workDir = path.join(os.tmpdir(), "fbauto-review", id);
+    const run = runAgy || ((o) => spawnAgy(state, id, o));
+    const { error, items } = await reviewReels({ targets: job.targets, workDir, run, cancelled: () => state.cancelled });
+    fs.rmSync(workDir, { recursive: true, force: true });
+
+    // Hanya reel yang selesai diperiksa yang masuk hasil; sisanya akan diambil lagi.
+    const done = items.filter((x) => x.status !== "unprocessed");
+    fs.writeFileSync(f(id, "result.json"), JSON.stringify(done.map((x) => ({
+      source_url: reelUrl(x.reel), title: x.data?.title || "", lines: x.data?.lines || [], outro: x.data?.outro || [],
+      confident: x.status === "passed", notes: x.reason,
+    })), null, 2) + "\n");
+
+    const failures = [];
+    done.forEach((x, index) => {
+      try {
+        if (x.status === "passed") acceptItem(id, index, { ...x.data, source_url: reelUrl(x.reel), notes: "" }, "Lolos review otomatis (dua pembacaan cocok).");
+        else { rejectItem(id, index, true); failures.push(`${x.reel}: ${x.reason}`); }
+      } catch (e) { failures.push(`${x.reel}: ${e.message}`); }
+    });
+    const passed = done.length - failures.length;
+    const latest = readFile(f(id, "job.json"));
+    latest.summary = `${passed} lolos, ${failures.length} dilewati${failures.length ? ` (${failures.join("; ")})` : ""}.${error ? ` ${error}` : ""}`;
+    if (state.cancelled || error) latest.chain = false;
+    fs.writeFileSync(f(id, "job.json"), JSON.stringify(latest, null, 2) + "\n");
+    continueChain(id);
   }
 
   // ---------- ekstraksi bersambung: tugas 10 reel, satu per satu ----------
@@ -283,7 +354,7 @@ Jangan memakai kata verified di hasilnya. Pengecekan akhir dilakukan pemilik lew
   }
 
   function assertNoChain() {
-    if (listJobs().some((j) => j.chain && alive(j.pid))) throw new Error("Ekstraksi otomatis sedang berjalan. Tunggu selesai atau batalkan dulu.");
+    if (listJobs().some((j) => j.chain && isRunning(j))) throw new Error("Ekstraksi otomatis sedang berjalan. Tunggu selesai atau batalkan dulu.");
   }
 
   function startAll(accountId) {
@@ -438,6 +509,13 @@ reached_end = true HANYA jika Anda benar-benar sudah sampai ujung daftar (tidak 
   function cancelJob(jobId) {
     if (!okId(jobId) || !fs.existsSync(f(jobId, "job.json"))) throw new Error("Tugas tidak ditemukan.");
     const job = readFile(f(jobId, "job.json"));
+    const review = reviews.get(jobId);
+    if (review) {
+      review.cancelled = true;
+      if (review.pid) spawn("taskkill", ["/PID", String(review.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => {});
+      fs.appendFileSync(f(jobId, "log"), "\n[dibatalkan dari dashboard]\n");
+      return;
+    }
     if (!alive(job.pid)) throw new Error("Tugas ini tidak sedang berjalan.");
     // Membatalkan juga menghentikan rangkaian "ekstrak semua".
     if (job.chain) fs.writeFileSync(f(jobId, "job.json"), JSON.stringify({ ...job, chain: false }, null, 2) + "\n");
@@ -477,14 +555,18 @@ reached_end = true HANYA jika Anda benar-benar sudah sampai ujung daftar (tidak 
       let index = null;
       let error = "";
       const hasResult = fs.existsSync(resFile);
-      if (!hasResult && job.pid) {
+      if (reviews.has(job.id)) status = "running";
+      else if (!hasResult && job.auto) {
+        status = "failed";
+        error = "Review otomatis berhenti sebelum selesai.";
+      } else if (!hasResult && job.pid) {
         if (alive(job.pid)) status = "running";
         else {
           status = "failed";
           error = "agy berhenti tanpa menulis hasil.";
         }
       }
-      if (hasResult) {
+      if (hasResult && !reviews.has(job.id)) {
         try {
           if (kind === "index") {
             const r = readIndexResult(job.id);
@@ -501,7 +583,7 @@ reached_end = true HANYA jika Anda benar-benar sudah sampai ujung daftar (tidak 
         }
       }
       out.push({
-        job: { id: job.id, kind, account_id: job.account_id, count: job.count, created: job.created, chain: job.chain === true, chain_note: job.chain_note || "" },
+        job: { id: job.id, kind, account_id: job.account_id, count: job.count, created: job.created, chain: job.chain === true, chain_note: job.chain_note || "", auto: job.auto === true, summary: job.summary || "" },
         status, error, items, index,
         log: status === "running" || status === "failed" ? tailLog(job.id) : "",
       });
@@ -516,7 +598,7 @@ reached_end = true HANYA jika Anda benar-benar sudah sampai ujung daftar (tidak 
     fs.writeFileSync(jf, JSON.stringify(job, null, 2) + "\n");
   }
 
-  function acceptItem(jobId, index, edits) {
+  function acceptItem(jobId, index, edits, checkedBy = "dicek pemilik lewat dashboard.") {
     if (!okId(jobId) || !fs.existsSync(f(jobId, "job.json"))) throw new Error("Tugas tidak ditemukan.");
     const job = readFile(f(jobId, "job.json"));
     if (job.handled.includes(index)) throw new Error("Item ini sudah diproses.");
@@ -537,7 +619,7 @@ reached_end = true HANYA jika Anda benar-benar sudah sampai ujung daftar (tidak 
       lines: item.lines,
       outro: item.outro,
       verified: true,
-      notes: `Diekstrak oleh agy (tugas ${jobId}), dicek pemilik lewat dashboard.${item.notes ? " Catatan agy: " + item.notes : ""}`,
+      notes: `Diekstrak oleh agy (tugas ${jobId}), ${checkedBy}${item.notes ? " Catatan agy: " + item.notes : ""}`,
     });
     writeJson("reels.json", reels);
     const state = readJson("state.json");
@@ -562,5 +644,5 @@ reached_end = true HANYA jika Anda benar-benar sudah sampai ujung daftar (tidak 
     markHandled(jobId, index);
   }
 
-  return { startJob, startAll, textNeed, startNeeded, continueChain, startIndexJob, acceptIndex, rejectIndex, importLinks, exportIndex, indexSummary, listInbox, acceptItem, rejectItem, cancelJob };
+  return { settings, setAutoReview, startJob, startAll, textNeed, startNeeded, continueChain, startIndexJob, acceptIndex, rejectIndex, importLinks, exportIndex, indexSummary, listInbox, acceptItem, rejectItem, cancelJob };
 }
