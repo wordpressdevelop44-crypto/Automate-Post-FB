@@ -23,7 +23,7 @@ function renderCalendar() {
   if (T.verify) steps.push({ n: T.verify, t: "Cek dan simpan teks hasil ekstrak", d: byAcc("verify"), go: "extract", btn: "Buka Ekstrak Teks" });
   if (T.batch) steps.push({ n: T.batch, t: "Buat batch (potong video mentah)", d: byAcc("batch"), go: "queue", btn: "Buka Antrean" });
   if (T.render) steps.push({ n: T.render, t: "Render video", d: byAcc("render"), go: "queue", btn: "Buka Antrean" });
-  if (T.ready) steps.push({ n: T.ready, t: "Jadwalkan video yang sudah dirender", d: byAcc("ready") + ". Slot otomatis ada di tab Jadwal & Posting.", go: "posts", btn: "Susun jadwal" });
+  if (T.ready) steps.push({ n: T.ready, t: "Video menunggu dijadwalkan", d: byAcc("ready") + ". Dikirim sendiri saat jadwal otomatis menyala.", go: "posts", btn: "Buka Jadwal" });
   const warns = [];
   for (const n of N) { if (!n.hasReference) warns.push(`${accName(n.accountId)} belum punya link referensi yang benar, jadi teksnya tidak bisa diekstrak.`); if (!n.connected) warns.push(`${accName(n.accountId)} belum tersambung ke Page Facebook.`); }
   const lack = CAL.batchesNeeded - CAL.sourceBatches;

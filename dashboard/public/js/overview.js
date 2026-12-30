@@ -6,7 +6,7 @@ function renderOverview() {
   if (n("rendering")) todos.push({ ic: "↻", t: `${n("rendering")} video sedang dirender`, d: "Biarkan berjalan. Halaman memperbarui progres otomatis.", go: "queue", btn: "Lihat progres" });
   if (n("failed")) todos.push({ ic: "✕", t: `${n("failed")} render gagal`, d: "Coba render ulang. Kalau gagal lagi, lihat log di data/renders/.", go: "queue", btn: "Buka antrean" });
   if (n("ready")) todos.push({ ic: "●", t: `${n("ready")} video siap dirender`, d: "Teks sudah terverifikasi dan potongan video sudah dialokasikan.", go: "queue", btn: "Render sekarang" });
-  if (n("rendered")) todos.push({ ic: "◷", t: `${n("rendered")} video siap dijadwalkan`, d: "Jadwalkan satu per satu dari Antrean, atau susun jadwal otomatis untuk semuanya di tab Jadwal & Posting.", go: "posts", btn: "Jadwalkan video" });
+  if (n("rendered")) todos.push({ ic: "◷", t: `${n("rendered")} video siap dijadwalkan`, d: "Dikirim sendiri saat jadwal otomatis menyala.", go: "posts", btn: "Lihat jadwal" });
   for (const a of S.accounts) if (a.health && ["warn", "bad"].includes(a.health.level))
     todos.unshift({ ic: a.health.level === "bad" ? "✕" : "!", t: `Token Facebook ${nameOf(a)}: ${a.health.level === "bad" ? "perlu diganti" : "perlu dicek"}`, d: a.health.message, go: "accounts", btn: "Buka Akun" });
   for (const e of EV.interrupted || []) todos.unshift({ ic: "✕", t: `Pengiriman terputus: ${accName(e.account)}`, d: "Server berhenti saat mengunggah. Video mungkin sudah ada di Facebook tetapi belum terbit. Cek Page Facebook sebelum mengirim ulang.", go: "posts", btn: "Lihat log", ack: e.reelId });

@@ -4,7 +4,7 @@ function videoActions(b, i, st) {
   if (st.k === "rendering") return `<button class="btn secondary sm" data-rcancel ${d}>Batalkan render</button>`;
   if (["rendered", "posted"].includes(st.k)) {
     const u = `/out/${b.id}-${i.account_id}.mp4`;
-    return `${st.k === "rendered" ? `<button class="btn primary sm" data-publish ${d}>Jadwalkan / posting</button>` : ""}<a class="btn secondary sm" href="${u}" target="_blank" rel="noopener">▶ Putar</a>${st.k === "rendered" ? `<button class="btn link sm" data-render ${d}>Render ulang</button>` : ""}`;
+    return `<a class="btn secondary sm" href="${u}" target="_blank" rel="noopener">▶ Putar</a>${st.k === "rendered" ? `<button class="btn link sm" data-render ${d}>Render ulang</button>` : ""}`;
   }
   if (st.k === "scheduled") return `<a class="btn secondary sm" href="/out/${b.id}-${i.account_id}.mp4" target="_blank" rel="noopener">▶ Putar</a><button class="btn danger sm" data-cancelsched="${esc(i.reel_id)}">Batalkan jadwal</button>`;
   if (st.k === "ready" || st.k === "failed") return `<button class="btn primary sm" data-render ${d}>Render video</button>`;
@@ -61,7 +61,6 @@ function renderQueue() {
     catch (err) { toast(err.message, true); }
   }));
   document.querySelectorAll("#queue [data-cancelsched]").forEach((b) => (b.onclick = () => cancelSchedule(b.dataset.cancelsched)));
-  document.querySelectorAll("#queue [data-publish]").forEach((b) => (b.onclick = () => openPublish(b.dataset.b, b.dataset.a)));
   document.querySelectorAll("#queue [data-rcancel]").forEach((b) => (b.onclick = async () => {
     if (!(await ask("Batalkan render?", "Proses render video ini dihentikan. Anda bisa mulai lagi kapan saja.", "Batalkan render"))) return;
     try { await api("POST", "/api/render/cancel", { batchId: b.dataset.b, accountId: b.dataset.a }); await refreshQueue(); }
