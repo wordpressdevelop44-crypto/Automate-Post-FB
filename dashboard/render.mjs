@@ -56,7 +56,7 @@ export function createRenderer({ ROOT, DATA, readJson, writeJson }) {
       const ok = fs.existsSync(outPath(k)) && fs.statSync(outPath(k)).size > 0 && /Encoded\s+(\d+)\/\1\b/.test(logText(k));
       if (!ok && i.status === "failed") continue; // sudah gagal, tidak ada yang berubah
       i.status = ok ? "rendered" : "failed";
-      if (ok) i.out_file = `out/${k}.mp4`;
+      if (ok) Object.assign(i, { out_file: `out/${k}.mp4`, rendered_at: Date.now() });
       else i.error = "Render berhenti sebelum selesai.";
       if (ok) delete i.error;
       delete i.pid;

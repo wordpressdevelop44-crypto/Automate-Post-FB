@@ -6,6 +6,10 @@ export function createAuto(ctx, { prepare }) {
 
   function start() {
     extractor.setSettings(Object.fromEntries(KEYS.map((k) => [k, true])));
+    // Video yang gagal sebelum tahap penerbitan pasti belum tayang: dicoba lagi.
+    const st = readJson("state.json");
+    for (const v of Object.values(st)) if (v.send_failed && !v.send_failed.uploaded) delete v.send_failed;
+    writeJson("state.json", st);
     // Render yang dulu dihentikan lewat tombol Berhenti diantrekan lagi.
     const batches = readJson("batches.json");
     for (const i of batches.flatMap((b) => b.items)) {
@@ -55,6 +59,8 @@ export function createAuto(ctx, { prepare }) {
     const short = need.filter((n) => n.need > n.take);
     if (short.length) warnings.push({ title: "Daftar reel kurang", text: short.map((n) => `${names[n.account_id]}: kurang ${n.need - n.take} teks`).join(", ") + ". Kumpulkan atau tempel daftar reel.", go: "extract" });
     if (settings.autoSchedule && state.sendRetry) warnings.push({ title: "Jaringan bermasalah saat mengirim", text: state.sendRetry, go: "posts" });
+    const failed = Object.values(readJson("state.json")).filter((v) => v.send_failed && v.status === "rendered");
+    if (failed.length) warnings.push({ title: `${failed.length} video gagal dikirim dan dilewati`, text: failed.at(-1).send_failed.error, go: "queue" });
     for (const e of state.syncErrors || []) warnings.push({ title: `Status tayang ${names[e.accountId] || e.accountId} tidak bisa diperiksa`, text: e.reason, go: "accounts" });
 
     return {

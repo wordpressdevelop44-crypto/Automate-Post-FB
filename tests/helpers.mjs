@@ -88,6 +88,7 @@ export async function startGraph() {
       if (u.pathname === "/upload") return reply(200, { success: true });
       if (/video_reels$/.test(u.pathname)) {
         const f = g.calls.at(-1).form || {};
+        if (g.failStart) return reply(400, { error: { message: g.failStart } });
         if (f.upload_phase === "start") return reply(200, { video_id: "7777", upload_url: `${g.url}/upload` });
         if (g.failFinish) return reply(400, { error: { message: "finish gagal" } });
         return reply(200, { success: true });

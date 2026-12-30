@@ -2,6 +2,8 @@
 import crypto from "node:crypto";
 import { capacity } from "../allocator.mjs";
 
+const RENDER_RETRY_MS = 60 * 60 * 1000;
+
 export function createPrepareService(ctx, batchSvc) {
   const { readJson, writeJson, renderer, fb, activeAccounts } = ctx;
   // Status antrean render disimpan di data/runtime.json agar tahan restart server.
@@ -86,11 +88,17 @@ export function createPrepareService(ctx, batchSvc) {
   function autoProduce() {
     const batches = readJson("batches.json");
     let changed = renderer.reconcile(batches);
-    // Render yang gagal diulang satu kali.
+    // Render gagal: langsung diulang sekali, lalu tiap jam. Dilewati hanya bila render lain sudah berhasil
+    // sesudah kegagalan pertama (kalau semuanya gagal, masalahnya di komputer, bukan di video ini).
+    const lastOk = Math.max(0, ...batches.flatMap((b) => b.items.map((i) => i.rendered_at || 0)));
     for (const b of batches) for (const i of b.items) {
-      if (i.status !== "failed" || i.retried || i.cancelled) continue;
-      Object.assign(i, { status: "ready", retried: true });
-      delete i.error;
+      if (i.status !== "failed" || i.cancelled) continue;
+      if (!i.retried) Object.assign(i, { status: "ready", retried: true, first_failed: Date.now() });
+      else if (!i.failed_at) i.failed_at = Date.now();
+      else if (Date.now() - i.failed_at < RENDER_RETRY_MS) continue;
+      else if (i.late && lastOk > i.first_failed) { i.status = "skipped"; fb.audit("render_skip", { account: i.account_id, why: i.error || "" }); }
+      else { Object.assign(i, { status: "ready", late: true }); delete i.failed_at; }
+      if (i.status === "ready") delete i.error;
       changed = true;
     }
     if (changed) writeJson("batches.json", batches);

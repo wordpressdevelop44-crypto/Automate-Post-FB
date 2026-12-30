@@ -18,8 +18,10 @@ export function createBackground(ctx) {
   }
   function start() {
     if (process.env.DASH_NO_SYNC) return;
-    // Ekstraksi yang terpotong karena server mati dilanjutkan (hanya bila review otomatis menyala).
-    setTimeout(() => ctx.extractor.extractIfAuto(), 10000);
+    // Ekstraksi yang gagal atau terpotong dicoba lagi (hanya bila review otomatis menyala).
+    const retry = () => { try { ctx.extractor.retryExtraction(); } catch (e) { console.error("coba lagi ekstraksi:", e.message); } };
+    setTimeout(retry, 10000);
+    setInterval(retry, 30 * 60 * 1000);
     setTimeout(() => refreshHealth(), 5000);
     setTimeout(() => fb.refreshProfiles().catch(() => {}), 8000);
     setInterval(() => fb.refreshProfiles().catch(() => {}), 6 * 60 * 60 * 1000);

@@ -48,6 +48,7 @@ export function createBatchService(ctx) {
       updated: state[r.id]?.updated || null,
       // Dibatalkan atau dihapus pemilik: tidak dikirim lagi.
       dropped: !!(state[r.id]?.cancelled_schedule || state[r.id]?.removed_on_facebook),
+      send_failed: state[r.id]?.send_failed?.error || "",
     }));
     const profiles = fb.readProfiles();
     // profile: nama dan foto Page dari Facebook (null bila belum pernah diambil). pic memakai ?v supaya cache browser ikut berganti.
@@ -86,7 +87,7 @@ export function createBatchService(ctx) {
     const batches = readJson("batches.json");
     const b = batches.find((x) => x.id === id);
     if (!b) throw new Error("Batch tidak ditemukan.");
-    if (b.items.some((i) => !["ready", "waiting_text", "failed"].includes(i.status)))
+    if (b.items.some((i) => !["ready", "waiting_text", "failed", "skipped"].includes(i.status)))
       throw new Error("Batch sudah diproses, tidak bisa dihapus.");
     const sources = readJson("sources.json");
     const src = sources.find((s) => s.id === b.source_id);
@@ -139,7 +140,7 @@ export function createBatchService(ctx) {
     for (const src of readJson("sources.json")) {
       // Video yang belum pernah dipotong tidak dihapus, sependek apa pun.
       if (!src.used?.length || capacity(src, nAct).batches > 0) continue;
-      if (batches.some((b) => b.source_id === src.id && b.items.some((i) => i.status !== "rendered"))) continue;
+      if (batches.some((b) => b.source_id === src.id && b.items.some((i) => !["rendered", "skipped"].includes(i.status)))) continue;
       try { deleteSource(src.id); fb.audit("source_cleanup", { why: src.name }); } catch { /* dicoba lagi nanti */ }
     }
   }

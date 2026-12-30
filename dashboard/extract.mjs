@@ -556,6 +556,17 @@ reached_end = true HANYA jika Anda benar-benar sudah sampai ujung daftar (tidak 
     try { startNeeded(); } catch { /* stok cukup, daftar habis, atau ekstraksi sudah berjalan */ }
   }
 
+  /**
+   * Coba lagi ekstraksi yang gagal atau terpotong. Tidak dicoba lagi sendiri bila tugas terakhir
+   * berhenti karena login/CAPTCHA atau dibatalkan pemilik: itu menunggu pemilik.
+   */
+  function retryExtraction() {
+    const last = listInbox().find((j) => j.job.kind === "extract");
+    if (last?.status === "running") return;
+    if (last && /captcha|checkpoint|login|dibatalkan/i.test(`${last.job.problem} ${last.job.summary}`)) return;
+    extractIfAuto();
+  }
+
   /** Daftar yang selesai dikumpulkan agy langsung disimpan. Hasil yang tidak valid tetap menunggu di Ekstrak Teks. */
   function saveFinishedIndexes() {
     let saved = false;
@@ -670,5 +681,5 @@ reached_end = true HANYA jika Anda benar-benar sudah sampai ujung daftar (tidak 
     markHandled(jobId, index);
   }
 
-  return { settings, setSettings, setAutoReview, startJob, startAll, textNeed, startNeeded, continueChain, startIndexJob, acceptIndex, rejectIndex, importLinks, exportIndex, indexSummary, listInbox, extractIfAuto, acceptItem, rejectItem, cancelJob };
+  return { settings, setSettings, setAutoReview, startJob, startAll, textNeed, startNeeded, continueChain, startIndexJob, acceptIndex, rejectIndex, importLinks, exportIndex, indexSummary, listInbox, extractIfAuto, retryExtraction, acceptItem, rejectItem, cancelJob };
 }

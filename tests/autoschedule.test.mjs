@@ -44,15 +44,23 @@ test("yang pernah dibatalkan atau dihapus pemilik tidak dikirim lagi", async (t)
   assert.equal(sends().length, 0);
 });
 
-test("gagal kirim: saklar mati dan tidak diulang", async (t) => {
+test("ditolak di tahap penerbitan: video dilewati, tidak diulang, saklar tetap menyala", async (t) => {
   const { box, g, auto, sends } = await setup(t, true);
   g.failFinish = true;
   await auto.tick();
-  assert.equal(box.read("settings.json").autoSchedule, false);
-  assert.equal(box.read("state.json").r1.status, "rendered");
+  assert.equal(box.read("settings.json").autoSchedule, true);
+  assert.equal(box.read("state.json").r1.send_failed.uploaded, true);
   const n = sends().length;
   await auto.tick();
   assert.equal(sends().length, n);
+});
+
+test("masalah token: saklar mati dan videonya tidak ditandai gagal", async (t) => {
+  const { box, g, auto } = await setup(t, true);
+  g.failStart = "Error validating access token";
+  await auto.tick();
+  assert.equal(box.read("settings.json").autoSchedule, false);
+  assert.equal(box.read("state.json").r1.send_failed, undefined);
 });
 
 test("jaringan putus sebelum terbit: saklar tetap menyala dan tidak langsung diulang", async (t) => {
