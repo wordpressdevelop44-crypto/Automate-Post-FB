@@ -10,6 +10,7 @@ import { createBackground } from "./services/background.mjs";
 import { createAutoSchedule } from "./services/autoschedule.mjs";
 import { createAuto } from "./services/auto.mjs";
 import { createFiles } from "./services/files.mjs";
+import { createFolderWatch } from "./services/folder.mjs";
 import { libraryRoutes } from "./routes/library.mjs";
 import { facebookRoutes } from "./routes/facebook.mjs";
 import { pipelineRoutes } from "./routes/pipeline.mjs";
@@ -20,6 +21,7 @@ const prepare = createPrepareService(ctx, batchSvc);
 const auto = createAuto(ctx, { prepare });
 const background = createBackground(ctx);
 const files = createFiles(ctx);
+const folder = createFolderWatch(ctx);
 const autoSchedule = createAutoSchedule(ctx);
 const routes = [
   libraryRoutes(ctx, { batchSvc, prepare, files }),
@@ -55,5 +57,6 @@ if (!process.env.DASH_NO_SYNC) {
   const sweep = () => { try { batchSvc.cleanup(); } catch (e) { console.error("pembersihan:", e.message); } };
   setTimeout(sweep, 5000);
   setInterval(sweep, 30000);
+  folder.start();
 }
 server.listen(ctx.PORT, "127.0.0.1", () => console.log(`Dashboard: http://localhost:${ctx.PORT}`));

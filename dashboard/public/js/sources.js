@@ -1,7 +1,7 @@
 // ---------- Video mentah ----------
 function renderSources() {
   const el = $("#sources");
-  let h = `<div class="pagehead"><h2>Video mentah</h2><p>Video latar. Setiap video dipotong berurutan dari awal menjadi potongan 15–17 detik. Satu potongan menjadi satu video.</p></div>
+  let h = `<div class="pagehead"><h2>Video mentah</h2><p>Video latar. Setiap video dipotong berurutan dari awal menjadi potongan 15–17 detik. Satu potongan menjadi satu video. File yang disalin ke folder <b>video-mentah</b> di folder proyek juga diproses sendiri.</p></div>
     <div class="card"><label class="drop" id="drop"><b>Tarik file ke sini</b> atau klik untuk memilih<br><span class="small">mp4, mov, webm, atau mkv</span>
       <input type="file" id="file" accept="video/*" class="hide"></label>
       <div id="uprog" class="mute" style="margin-top:8px"></div><div id="uerr" class="errtxt"></div></div>`;

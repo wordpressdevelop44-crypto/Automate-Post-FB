@@ -3,6 +3,7 @@ out/
 .env
 *.log
 assets/raw/
+video-mentah/
 # Data milik pemilik (akun, riwayat, teks, profil Page) tidak ikut Git.
 data/*
 !data/music.json
