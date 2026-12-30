@@ -73,6 +73,7 @@ export function createRenderer({ ROOT, DATA, readJson, writeJson }) {
   function decorate(batches) {
     for (const b of batches) for (const i of b.items) {
       if (i.status === "rendering") i.progress = progress(key(b.id, i.account_id));
+      if (i.status === "rendered") i.has_file = fs.existsSync(outPath(key(b.id, i.account_id)));
     }
     return batches;
   }

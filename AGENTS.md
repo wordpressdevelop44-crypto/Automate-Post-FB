@@ -53,6 +53,8 @@ Membuat Reels faceless bergaya "Did You Know" dengan Remotion, lalu menjadwalkan
 
 - **Ditinggal di server (RDP):** `scripts/jalankan-terus.cmd` menjalankan dashboard dan menghidupkannya lagi bila berhenti (log di `data/server.log`); `scripts/pasang-autostart.ps1` mendaftarkannya ke Task Scheduler (`-SaatBoot` agar jalan tanpa login, `-Hapus` untuk melepas). Hanya pemilik yang menjalankan pemasangan. Saat server hidup lagi dan review otomatis menyala, ekstraksi yang kurang dilanjutkan.
 
+- **Pembersihan otomatis** (`cleanup()` di `dashboard/services/batches.mjs`, tiap 30 detik): hasil render yang sudah terjadwal/diposting dihapus dari `out/`; video mentah yang potongannya habis dan semua videonya sudah dirender dihapus dari daftar dan `assets/raw/`. Keputusan pemilik.
+
 ## Kalender mingguan
 - Tab Kalender memetakan 7 hari ke depan: 2 slot per akun per hari (pagi 03–05, malam 20–22 WIB), tiap slot diberi tahap (butuh teks, cek teks, perlu batch, perlu render, siap jadwal, terjadwal) dan daftar pekerjaan yang kurang.
 - Akun yang ikut dihitung diatur lewat `active` di `data/accounts.json` (checkbox di tab Akun). Fase uji: hanya a1 dan a4 aktif. Menyalakan a2/a3 tidak mengubah menit slot akun lain.

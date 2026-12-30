@@ -4,9 +4,9 @@ function videoActions(b, i, st) {
   if (st.k === "rendering") return `<button class="btn secondary sm" data-rcancel ${d}>Batalkan render</button>`;
   if (["rendered", "posted"].includes(st.k)) {
     const u = `/out/${b.id}-${i.account_id}.mp4`;
-    return `<a class="btn secondary sm" href="${u}" target="_blank" rel="noopener">▶ Putar</a>${st.k === "rendered" ? `<button class="btn link sm" data-render ${d}>Render ulang</button>` : ""}`;
+    return `${i.has_file ? `<a class="btn secondary sm" href="${u}" target="_blank" rel="noopener">▶ Putar</a>` : ""}${st.k === "rendered" && srcOf(b.source_id) ? `<button class="btn link sm" data-render ${d}>Render ulang</button>` : ""}`;
   }
-  if (st.k === "scheduled") return `<a class="btn secondary sm" href="/out/${b.id}-${i.account_id}.mp4" target="_blank" rel="noopener">▶ Putar</a><button class="btn danger sm" data-cancelsched="${esc(i.reel_id)}">Batalkan jadwal</button>`;
+  if (st.k === "scheduled") return `${i.has_file ? `<a class="btn secondary sm" href="/out/${b.id}-${i.account_id}.mp4" target="_blank" rel="noopener">▶ Putar</a>` : ""}<button class="btn danger sm" data-cancelsched="${esc(i.reel_id)}">Batalkan jadwal</button>`;
   if (st.k === "ready" || st.k === "failed") return `<button class="btn primary sm" data-render ${d}>Render video</button>`;
   return `<span class="mute small">Butuh teks dulu</span>`;
 }
@@ -30,7 +30,7 @@ function renderQueue() {
       .map(([k, l]) => [counts.filter((c) => c.k === k).length, l]).filter(([c]) => c).map(([c, l]) => `${c} ${l}`).join(" · ");
     const deletable = b.items.every((i) => ["ready", "waiting_text", "failed"].includes(i.status));
     h += `<details class="card batch" ${b.id === openFirst || b.items.some((i) => i.status === "rendering") ? "open" : ""}><summary>
-        <span class="chev" aria-hidden="true">▶</span><div class="grow"><b>${esc(src?.name ?? "Video mentah")}</b>
+        <span class="chev" aria-hidden="true">▶</span><div class="grow"><b>${esc(src?.name ?? "Video mentah (sudah dihapus)")}</b>
         <div class="mute small">Batch ${esc(b.id)} · dibuat ${new Date(b.created).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</div></div>
         <span class="mute small">${summary}</span></summary>
       <div class="items">${b.items.map((i) => {

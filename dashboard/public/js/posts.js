@@ -2,7 +2,7 @@
 // ---------- Log kejadian ----------
 let EV = { events: [], interrupted: [] };
 async function loadEvents() { try { EV = await api("GET", "/api/events?limit=40"); } catch { /* abaikan */ } }
-const EVT = { publish: "Kirim ke Facebook", cancel: "Batal jadwal", sync: "Sinkron status", credentials_saved: "Simpan kredensial", account_active: "Ikut jadwal", queue_start: "Antrean render mulai", queue_stop: "Antrean render berhenti", prepare: "Siapkan minggu ini", publish_begin: "Mulai kirim", auto_stop: "Jadwal otomatis berhenti", render_error: "Render gagal" };
+const EVT = { publish: "Kirim ke Facebook", cancel: "Batal jadwal", sync: "Sinkron status", credentials_saved: "Simpan kredensial", account_active: "Ikut jadwal", queue_start: "Antrean render mulai", queue_stop: "Antrean render berhenti", prepare: "Siapkan minggu ini", publish_begin: "Mulai kirim", auto_stop: "Jadwal otomatis berhenti", render_error: "Render gagal", source_cleanup: "Video mentah habis, dihapus" };
 function eventsCard() {
   const rows = EV.events.filter((e) => e.type !== "publish_begin");
   if (!rows.length) return "";

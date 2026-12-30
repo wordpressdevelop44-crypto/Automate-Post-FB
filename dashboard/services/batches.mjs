@@ -46,6 +46,8 @@ export function createBatchService(ctx) {
       scheduled_for: state[r.id]?.scheduled_for || null,
       fb_video_id: state[r.id]?.fb_video_id || null,
       updated: state[r.id]?.updated || null,
+      // Dibatalkan atau dihapus pemilik: tidak dikirim lagi.
+      dropped: !!(state[r.id]?.cancelled_schedule || state[r.id]?.removed_on_facebook),
     }));
     const profiles = fb.readProfiles();
     // profile: nama dan foto Page dari Facebook (null bila belum pernah diambil). pic memakai ?v supaya cache browser ikut berganti.
@@ -118,5 +120,29 @@ export function createBatchService(ctx) {
     return { removed };
   }
 
-  return { view, createBatch, deleteBatch, deleteSource };
+  /**
+   * Buang file yang tidak diperlukan lagi:
+   * - hasil render yang sudah terkirim ke Facebook (terjadwal atau diposting), beserta log dan props-nya;
+   * - video mentah yang potongannya sudah habis dan semua videonya sudah dirender.
+   * File yang sedang dibuka dilewati dan dicoba lagi pada putaran berikutnya.
+   */
+  function cleanup() {
+    const state = readJson("state.json"), batches = readJson("batches.json");
+    const rm = (file) => { try { fs.rmSync(file, { force: true }); return true; } catch { return false; } };
+    for (const b of batches) for (const i of b.items) {
+      if (i.status !== "rendered" || !["scheduled", "posted"].includes(state[i.reel_id]?.status)) continue;
+      const k = `${b.id}-${i.account_id}`;
+      for (const f of [["out", `${k}.mp4`], ["data", "renders", `${k}.log`], ["data", "renders", `${k}.props.json`]]) rm(path.join(ROOT, ...f));
+    }
+    const nAct = activeAccounts().length;
+    if (!nAct) return;
+    for (const src of readJson("sources.json")) {
+      // Video yang belum pernah dipotong tidak dihapus, sependek apa pun.
+      if (!src.used?.length || capacity(src, nAct).batches > 0) continue;
+      if (batches.some((b) => b.source_id === src.id && b.items.some((i) => i.status !== "rendered"))) continue;
+      try { deleteSource(src.id); fb.audit("source_cleanup", { why: src.name }); } catch { /* dicoba lagi nanti */ }
+    }
+  }
+
+  return { view, createBatch, deleteBatch, deleteSource, cleanup };
 }

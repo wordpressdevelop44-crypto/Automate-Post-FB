@@ -59,6 +59,7 @@ function itemStatus(i) {
   const t = i.reel_id ? textOf(i.reel_id) : null;
   if (t?.status === "posted") return { k: "posted", cls: "ok", ic: "✓", label: "Sudah diposting" };
   if (t?.status === "scheduled") return { k: "scheduled", cls: "info", ic: "◷", label: "Terjadwal" + (t.scheduled_for ? " · " + when(t.scheduled_for) : "") };
+  if (t?.dropped && i.status === "rendered") return { k: "dropped", cls: "idle", ic: "–", label: "Dibatalkan, tidak dikirim lagi" };
   switch (i.status) {
     case "waiting_text": return { k: "waiting_text", cls: "warn", ic: "!", label: "Menunggu teks" };
     case "ready": return { k: "ready", cls: "info", ic: "●", label: "Siap dirender" };

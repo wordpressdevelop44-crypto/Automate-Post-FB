@@ -51,4 +51,9 @@ const server = http.createServer(async (req, res) => {
 prepare.startQueueTimer();
 background.start();
 autoSchedule.start();
+if (!process.env.DASH_NO_SYNC) {
+  const sweep = () => { try { batchSvc.cleanup(); } catch (e) { console.error("pembersihan:", e.message); } };
+  setTimeout(sweep, 5000);
+  setInterval(sweep, 30000);
+}
 server.listen(ctx.PORT, "127.0.0.1", () => console.log(`Dashboard: http://localhost:${ctx.PORT}`));
