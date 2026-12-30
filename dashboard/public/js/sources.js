@@ -11,16 +11,25 @@ function renderSources() {
       <div class="mute small">Durasi ${fmt(s.duration)} · ${s.used.length} potongan terpakai · ${s.capacity.segments} tersisa</div></div>
       <div style="text-align:right"><div class="stat">${s.capacity.batches}</div><div class="mute small">batch tersisa</div></div></div>
       <div class="bar" role="img" aria-label="Bagian video yang sudah terpakai">${s.used.map((u) => `<i style="left:${(u.start / s.duration) * 100}%;width:${Math.max(((u.end - u.start) / s.duration) * 100, 0.3)}%"></i>`).join("")}</div>
-      <div class="mute small">Biru = bagian yang sudah dipakai</div></div>`;
+      <div class="row" style="justify-content:space-between"><div class="mute small">Biru = bagian yang sudah dipakai</div>
+        <button class="btn danger sm" data-delsrc="${esc(s.id)}">Hapus</button></div></div>`;
   }
   if (S.sources.length) h = h.replace('<div class="card"><label class="drop"', '<div class="card hide" id="needbox"></div><div class="card"><label class="drop"');
   el.innerHTML = h;
+  el.querySelectorAll("[data-delsrc]").forEach((b) => (b.onclick = () => deleteSource(b.dataset.delsrc)));
   renderNeed();
   const drop = $("#drop"), file = $("#file");
   drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
   drop.ondragleave = () => drop.classList.remove("over");
   drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); if (e.dataTransfer.files[0]) doUpload(e.dataTransfer.files[0]); };
   file.onchange = () => file.files[0] && doUpload(file.files[0]);
+}
+async function deleteSource(id) {
+  const src = srcOf(id);
+  const pending = S.batches.filter((b) => b.source_id === id).flatMap((b) => b.items).filter((i) => i.status !== "rendered").length;
+  if (!(await ask(`Hapus video "${src.name}"?`, `File video mentah dihapus permanen.${pending ? `\n\n${pending} video yang belum dirender ikut dihapus; teksnya bisa dipakai lagi.` : ""}\n\nVideo yang sudah dirender atau terjadwal tetap ada, tetapi tidak bisa dirender ulang.`, "Hapus"))) return;
+  try { await api("DELETE", "/api/sources/" + id, { confirm: true }); await load(); toast("Video mentah dihapus."); }
+  catch (e) { toast(e.message, true); }
 }
 // Kekurangan teks untuk potongan video yang tersedia.
 function needText(list) {

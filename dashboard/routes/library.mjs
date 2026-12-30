@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { capacity } from "../allocator.mjs";
-import { send, readBody } from "../lib/http.mjs";
+import { send, readBody, confirmRequired } from "../lib/http.mjs";
 
 export function libraryRoutes(ctx, { batchSvc, prepare, files }) {
   const { readJson, writeJson, fb, activeAccounts, PUBLIC } = ctx;
@@ -17,6 +17,11 @@ export function libraryRoutes(ctx, { batchSvc, prepare, files }) {
       return send(res, 200, batchSvc.createBatch(sourceId));
     }
     let m;
+    if ((m = p.match(/^\/api\/sources\/(\w+)$/)) && req.method === "DELETE") {
+      const b = await readBody(req);
+      if (b?.confirm !== true) return confirmRequired(res);
+      return send(res, 200, batchSvc.deleteSource(m[1]));
+    }
     if ((m = p.match(/^\/api\/batches\/([\w]+)$/)) && req.method === "DELETE") {
       batchSvc.deleteBatch(m[1]);
       // Tanpa ini, produksi otomatis langsung membuat ulang batch yang baru dihapus.

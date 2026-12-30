@@ -1,8 +1,10 @@
 // Tampilan state dan pengelolaan batch (satu batch = satu video mentah dipotong untuk akun aktif).
+import fs from "node:fs";
+import path from "node:path";
 import { capacity, pickSegments } from "../allocator.mjs";
 
 export function createBatchService(ctx) {
-  const { readJson, writeJson, renderer, fb, activeAccounts } = ctx;
+  const { ROOT, readJson, writeJson, renderer, fb, activeAccounts } = ctx;
 
   /** Slot kosong milik akun yang tidak aktif dilepas, potongan videonya bisa dipakai akun aktif. */
   function releaseInactive() {
@@ -91,5 +93,30 @@ export function createBatchService(ctx) {
     writeJson("batches.json", batches.filter((x) => x.id !== id));
   }
 
-  return { view, createBatch, deleteBatch };
+  /** Hapus video mentah beserta filenya. Video yang sudah dirender tetap ada; yang belum ikut dihapus. */
+  function deleteSource(id) {
+    const sources = readJson("sources.json");
+    const src = sources.find((s) => s.id === id);
+    if (!src) throw new Error("Video mentah tidak ditemukan.");
+    const batches = readJson("batches.json");
+    renderer.reconcile(batches);
+    const mine = batches.filter((b) => b.source_id === id);
+    if (mine.some((b) => b.items.some((i) => i.status === "rendering")))
+      throw new Error("Video ini sedang dirender. Tunggu selesai atau batalkan rendernya dulu.");
+    // File dihapus lebih dulu: kalau gagal (sedang dipakai), data tidak berubah.
+    const raw = path.join(ROOT, "assets", "raw");
+    const file = path.join(ROOT, "assets", src.file);
+    if (file.startsWith(raw + path.sep) && !sources.some((s) => s.id !== id && s.file === src.file)) fs.rmSync(file, { force: true });
+    let removed = 0;
+    for (const b of mine) {
+      const keep = b.items.filter((i) => i.status === "rendered");
+      removed += b.items.length - keep.length;
+      b.items = keep;
+    }
+    writeJson("sources.json", sources.filter((s) => s.id !== id));
+    writeJson("batches.json", batches.filter((b) => b.items.length));
+    return { removed };
+  }
+
+  return { view, createBatch, deleteBatch, deleteSource };
 }
