@@ -54,3 +54,13 @@ test("gagal kirim: saklar mati dan tidak diulang", async (t) => {
   await auto.tick();
   assert.equal(sends().length, n);
 });
+
+test("jaringan putus sebelum terbit: saklar tetap menyala dan tidak langsung diulang", async (t) => {
+  const { box, g, auto } = await setup(t, true);
+  await g.stop(); // server Facebook tiruan mati = fetch gagal
+  await auto.tick();
+  assert.equal(box.read("settings.json").autoSchedule, true);
+  assert.equal(box.read("state.json").r1.status, "rendered");
+  await auto.tick();
+  assert.equal(box.read("settings.json").autoSchedule, true, "menunggu, bukan mati");
+});

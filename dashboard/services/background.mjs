@@ -18,6 +18,8 @@ export function createBackground(ctx) {
   }
   function start() {
     if (process.env.DASH_NO_SYNC) return;
+    // Ekstraksi yang terpotong karena server mati dilanjutkan (hanya bila review otomatis menyala).
+    setTimeout(() => ctx.extractor.extractIfAuto(), 10000);
     setTimeout(() => refreshHealth(), 5000);
     setTimeout(() => fb.refreshProfiles().catch(() => {}), 8000);
     setInterval(() => fb.refreshProfiles().catch(() => {}), 6 * 60 * 60 * 1000);

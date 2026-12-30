@@ -47,9 +47,11 @@ Membuat Reels faceless bergaya "Did You Know" dengan Remotion, lalu menjadwalkan
 - Dashboard tidak punya tombol penjadwalan atau posting manual (keputusan pemilik: semuanya otomatis); yang tersisa hanya Batalkan jadwal, dan video yang dibatalkan tidak dikirim lagi. Agent tidak boleh memanggil `/api/publish/send` dan `/api/schedule/apply` atas inisiatif sendiri.
 - Server menolak pengiriman bila hash rencana berbeda dari yang ditinjau, tanpa `confirm:true`, atau bila ada pengiriman lain berjalan. Token Page ditulis ke `.env` dan tidak pernah dikirim balik ke browser.
 
-- **Jadwalkan otomatis** (saklar di tab Jadwal & Posting, `autoSchedule`, awalnya mati; `dashboard/services/autoschedule.mjs`): selama menyala, saklar itu adalah perintah posting dari pemilik. Video dijadwalkan paling cepat 3 jam ke depan; yang pernah dibatalkan/dihapus tidak dikirim lagi; kegagalan apa pun mematikan saklar tanpa percobaan ulang. Agent tidak boleh menyalakan saklar ini atau mengirim `autoSchedule` ke `/api/settings`.
+- **Jadwalkan otomatis** (saklar di tab Jadwal & Posting, `autoSchedule`, awalnya mati; `dashboard/services/autoschedule.mjs`): selama menyala, saklar itu adalah perintah posting dari pemilik. Video dijadwalkan paling cepat 3 jam ke depan; yang pernah dibatalkan/dihapus tidak dikirim lagi; kegagalan mematikan saklar, kecuali jaringan putus sebelum tahap penerbitan (dicoba lagi tiap 5 menit). Agent tidak boleh menyalakan saklar ini atau mengirim `autoSchedule` ke `/api/settings`.
 
 - **Otomatis** (saklar utama di Ringkasan, `/api/auto`, `dashboard/services/auto.mjs`): menyalakan Review otomatis, Buat video otomatis, dan Jadwalkan otomatis sekaligus; tombol Berhenti mematikan ketiganya dan menghentikan ekstraksi serta render yang berjalan. Klik pemilik pada konfirmasi "Nyalakan" adalah perintah posting. Agent tidak boleh memanggil `/api/auto` dengan `on: true` atas inisiatif sendiri.
+
+- **Ditinggal di server (RDP):** `scripts/jalankan-terus.cmd` menjalankan dashboard dan menghidupkannya lagi bila berhenti (log di `data/server.log`); `scripts/pasang-autostart.ps1` mendaftarkannya ke Task Scheduler (`-SaatBoot` agar jalan tanpa login, `-Hapus` untuk melepas). Hanya pemilik yang menjalankan pemasangan. Saat server hidup lagi dan review otomatis menyala, ekstraksi yang kurang dilanjutkan.
 
 ## Kalender mingguan
 - Tab Kalender memetakan 7 hari ke depan: 2 slot per akun per hari (pagi 03–05, malam 20–22 WIB), tiap slot diberi tahap (butuh teks, cek teks, perlu batch, perlu render, siap jadwal, terjadwal) dan daftar pekerjaan yang kurang.

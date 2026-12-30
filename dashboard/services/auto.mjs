@@ -54,6 +54,7 @@ export function createAuto(ctx, { prepare }) {
     }
     const short = need.filter((n) => n.need > n.take);
     if (short.length) warnings.push({ title: "Daftar reel kurang", text: short.map((n) => `${names[n.account_id]}: kurang ${n.need - n.take} teks`).join(", ") + ". Kumpulkan atau tempel daftar reel.", go: "extract" });
+    if (settings.autoSchedule && state.sendRetry) warnings.push({ title: "Jaringan bermasalah saat mengirim", text: state.sendRetry, go: "posts" });
     for (const e of state.syncErrors || []) warnings.push({ title: `Status tayang ${names[e.accountId] || e.accountId} tidak bisa diperiksa`, text: e.reason, go: "accounts" });
 
     return {
