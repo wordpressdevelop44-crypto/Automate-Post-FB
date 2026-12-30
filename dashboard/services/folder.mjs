@@ -1,4 +1,4 @@
-// Folder video-mentah/: file video yang ditaruh di sana diproses seperti habis diunggah lewat browser.
+// Folder assets/video-mentah/: file video yang ditaruh di sana diproses seperti habis diunggah lewat browser.
 // File diambil setelah ukurannya sama pada dua pemeriksaan dan bisa dipindahkan (penyalinan sudah selesai).
 import fs from "node:fs";
 import path from "node:path";
@@ -17,7 +17,7 @@ function probeDuration(file) {
 
 export function createFolderWatch(ctx, { probe = probeDuration } = {}) {
   const { ROOT, RAW, readJson, writeJson, fb, extractor } = ctx;
-  const DIR = path.join(ROOT, "video-mentah");
+  const DIR = path.join(ROOT, "assets", "video-mentah");
   const BAD = path.join(DIR, "gagal");
   fs.mkdirSync(DIR, { recursive: true });
   const sizes = new Map();
@@ -42,7 +42,7 @@ export function createFolderWatch(ctx, { probe = probeDuration } = {}) {
     if (!(duration > 0)) {
       fs.mkdirSync(BAD, { recursive: true });
       fs.renameSync(tmp, path.join(BAD, name));
-      fb.audit("folder_video", { ok: false, error: `${name}: tidak terbaca sebagai video, dipindahkan ke video-mentah/gagal` });
+      fb.audit("folder_video", { ok: false, error: `${name}: tidak terbaca sebagai video, dipindahkan ke assets/video-mentah/gagal` });
       return false;
     }
     const file = `${sha.slice(0, 8)}-${safe}`;

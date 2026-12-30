@@ -55,7 +55,7 @@ Membuat Reels faceless bergaya "Did You Know" dengan Remotion, lalu menjadwalkan
 
 - **Pembersihan otomatis** (`cleanup()` di `dashboard/services/batches.mjs`, tiap 30 detik): hasil render yang sudah terjadwal/diposting dihapus dari `out/`; video mentah yang potongannya habis dan semua videonya sudah dirender dihapus dari daftar dan `assets/raw/`. Keputusan pemilik.
 
-- **Folder `video-mentah/`** (`dashboard/services/folder.mjs`, diperiksa tiap 10 detik): video yang disalin ke sana dipindahkan ke `assets/raw/` dan diproses seperti unggahan browser. File yang sama persis dibuang; yang tidak terbaca dipindahkan ke `video-mentah/gagal/`.
+- **Folder `assets/video-mentah/`** (`dashboard/services/folder.mjs`, diperiksa tiap 10 detik): video yang disalin ke sana dipindahkan ke `assets/raw/` dan diproses seperti unggahan browser. File yang sama persis dibuang; yang tidak terbaca dipindahkan ke `assets/video-mentah/gagal/`.
 
 ## Kalender mingguan
 - Tab Kalender memetakan 7 hari ke depan: 2 slot per akun per hari (pagi 03–05, malam 20–22 WIB), tiap slot diberi tahap (butuh teks, cek teks, perlu batch, perlu render, siap jadwal, terjadwal) dan daftar pekerjaan yang kurang.
