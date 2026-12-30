@@ -230,6 +230,13 @@ test("token: tidak valid, tanpa izin pages_manage_posts, atau ditolak Facebook =
   assert.equal((await P.tokenHealth("a1")).level, "bad");
 });
 
+test("token: User Token (bukan Page) = bahaya walau valid dan punya izin posting", async () => {
+  g.debug = { ...g.debug, type: "USER" };
+  const h = await P.tokenHealth("a1");
+  assert.equal(h.level, "bad");
+  assert.match(h.message, /User Token, bukan Page Access Token/);
+});
+
 test("token: akun belum diisi = idle dan tidak memanggil Facebook", async () => {
   const h = await P.tokenHealth("a2");
   assert.deepEqual([h.configured, h.level], [false, "idle"]);

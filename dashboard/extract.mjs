@@ -15,6 +15,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { capacity } from "./allocator.mjs";
 import { reviewReels } from "./review.mjs";
+import { pickModel } from "./models.mjs";
 
 // Model bawaan agy untuk tugas ekstraksi. Daftar model: `agy models`.
 const AGY_MODEL = "gemini-4-neon-medium";
@@ -203,6 +204,8 @@ export function createExtractor({ ROOT, DATA, readJson, writeJson, runAgy }) {
       permissions: {
         allow: [
           `mcp(${browser}/*)`,
+          // Headless tidak bisa meminta persetujuan: izinkan menulis hanya file hasil tugas ini.
+          `write_file(${fwd}/data/inbox/${id}.result.json)`,
           ...["www.facebook.com", "m.facebook.com", "web.facebook.com", "facebook.com"].flatMap((h) => [`execute_url(${h})`, `read_url(${h})`]),
         ],
         deny: [
@@ -231,6 +234,7 @@ export function createExtractor({ ROOT, DATA, readJson, writeJson, runAgy }) {
       "-p", `Baca file data\\inbox\\${id}.prompt.txt lalu kerjakan persis instruksi di dalamnya.`,
     ];
     if (process.env.DASH_NO_LAUNCH) return false;
+    args[1] = pickModel(AGY_MODEL);
     const fd = fs.openSync(f(id, "log"), "a");
     // TIDAK memakai detached: proses tanpa konsol membuat tiap server MCP turunan agy membuka
     // jendela cmd sendiri. Tanpa detached + windowsHide, semuanya berbagi satu konsol tersembunyi.
@@ -303,7 +307,7 @@ Jangan memakai kata verified di hasilnya. Pengecekan akhir dilakukan pemilik lew
   function spawnAgy(state, id, { cwd, model, prompt, settings: file }) {
     return new Promise((resolve) => {
       const fd = fs.openSync(f(id, "log"), "a");
-      const p = spawn("agy", ["--model", model, "--effort", AGY_EFFORT, "--settings", file, "--print-timeout", "900s", "-p", prompt], { cwd, stdio: ["ignore", fd, fd], windowsHide: true });
+      const p = spawn("agy", ["--model", pickModel(model), "--effort", AGY_EFFORT, "--settings", file, "--print-timeout", "900s", "-p", prompt], { cwd, stdio: ["ignore", fd, fd], windowsHide: true });
       fs.closeSync(fd);
       p.on("error", (e) => { fs.appendFileSync(f(id, "log"), `\n[gagal menjalankan agy: ${e.message}]\n`); resolve(); });
       p.on("exit", () => { children.delete(p.pid); resolve(); });
@@ -328,7 +332,8 @@ Jangan memakai kata verified di hasilnya. Pengecekan akhir dilakukan pemilik lew
     const workDir = path.join(os.tmpdir(), "fbauto-review", id);
     const run = runAgy || ((o) => spawnAgy(state, id, o));
     const { error, items } = await reviewReels({ targets: job.targets, workDir, run, cancelled: () => state.cancelled });
-    fs.rmSync(workDir, { recursive: true, force: true });
+    // Folder sementara yang masih terkunci (EPERM di Windows) tidak boleh menggagalkan hasil tugas.
+    try { fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); } catch { /* dibiarkan di folder temp */ }
 
     // Hanya reel yang selesai diperiksa yang masuk hasil; sisanya akan diambil lagi.
     const done = items.filter((x) => x.status !== "unprocessed");

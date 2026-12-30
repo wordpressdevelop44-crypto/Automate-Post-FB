@@ -1,0 +1,15 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dashboard",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": [
+        "-NoProfile",
+        "-Command",
+        "$env:Path = $env:LOCALAPPDATA + '\\agy\\bin;' + $env:Path; Write-Output ('agy: ' + (Get-Command agy -ErrorAction SilentlyContinue).Source); node dashboard/server.mjs"
+      ],
+      "port": 4173
+    }
+  ]
+}

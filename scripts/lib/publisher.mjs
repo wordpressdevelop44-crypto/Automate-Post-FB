@@ -293,6 +293,7 @@ export function createPublisher({ ROOT, graphBase }) {
     const left = [out.daysLeft, out.dataDaysLeft].filter((x) => x !== null);
     const minLeft = left.length ? Math.min(...left) : null;
     if (!out.valid) { out.level = "bad"; out.message = "Token tidak valid lagi. Buat token baru lalu simpan di tab Akun."; }
+    else if (out.type && out.type !== "PAGE") { out.level = "bad"; out.message = `Ini ${out.type === "USER" ? "User Token" : `token jenis ${out.type}`}, bukan Page Access Token, jadi video tidak bisa diposting. Ambil access_token milik Page lewat me/accounts, lalu simpan di tab Akun.`; }
     else if (!out.canPost) { out.level = "bad"; out.message = "Token tidak punya izin pages_manage_posts, jadi tidak bisa memposting."; }
     else if (minLeft !== null && minLeft < 3) { out.level = "bad"; out.message = `Token habis dalam ${Math.max(minLeft, 0)} hari. Buat token baru sekarang.`; }
     else if (!(d.scopes || []).includes("pages_read_engagement")) { out.level = "warn"; out.message = "Token tidak punya izin pages_read_engagement, jadi status tayang tidak bisa dipantau."; }
